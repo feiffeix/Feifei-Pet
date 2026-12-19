@@ -1,0 +1,257 @@
+{
+  "shy": "shy",
+  "sing": "sing",
+  "note": "所有姿态图都是 620x1100 画布、人物高约 1092、脚底贴底。mood 决定它归到哪一类，zones 决定点哪个部位触发哪一类。poses 按服装给动作姿态，哪套衣服缺图就回退到该服装自己的站姿，绝不切回别的衣服。expPrefix 是 15 个表情的目录前缀。",
+  "poses": {
+    "bunny": {
+      "shy": "norm2/bunny-shy.webp",
+      "sing": "norm2/bunny-sing.webp",
+      "heart": "norm2/bunny-heart.webp",
+      "sleep": "norm2/bunny-sleep.webp",
+      "sit": "norm2/bunny-sit.webp",
+      "dance": "norm2/bunny-dance.webp",
+      "dance2": "norm2/bunny-dance2.webp",
+      "dance3": "norm2/bunny-dance3.webp",
+      "drag": "norm2/bunny-drag.webp",
+      "sad": "norm2/bunny-sad.webp",
+      "pout": "norm2/bunny-pout.webp",
+      "yawn": "norm2/bunny-yawn.webp",
+      "daze": "norm2/bunny-daze.webp",
+      "blink": "norm2/bunny-blink.webp",
+      "salute": "norm2/bunny-salute.webp",
+      "book": "norm2/bunny-book.webp",
+      "pat": "norm2/bunny-pat.webp"
+    },
+    "lolita": {
+      "shy": "norm2/lolita-shy.webp",
+      "sing": "norm2/lolita-sing.webp",
+      "heart": "norm2/lolita-heart.webp",
+      "sleep": "norm2/lolita-sleep.webp",
+      "sit": "norm2/lolita-sit.webp",
+      "dance": "norm2/lolita-dance.webp",
+      "dance2": "norm2/lolita-dance2.webp",
+      "dance3": "norm2/lolita-dance3.webp",
+      "drag": "norm2/lolita-drag.webp",
+      "sad": "norm2/lolita-sad.webp",
+      "pout": "norm2/lolita-pout.webp",
+      "yawn": "norm2/lolita-yawn.webp",
+      "daze": "norm2/lolita-daze.webp",
+      "blink": "norm2/lolita-blink.webp",
+      "salute": "norm2/lolita-salute.webp",
+      "book": "norm2/lolita-book.webp",
+      "pat": "norm2/lolita-pat.webp"
+    },
+    "down": {
+      "shy": "norm2/down-shy.webp",
+      "sing": "norm2/down-sing.webp",
+      "heart": "norm2/down-heart.webp",
+      "sleep": "norm2/down-sleep.webp",
+      "sit": "norm2/down-sit.webp",
+      "dance": "norm2/down-dance.webp",
+      "dance2": "norm2/down-dance2.webp",
+      "dance3": "norm2/down-dance3.webp",
+      "drag": "norm2/down-drag.webp",
+      "sad": "norm2/down-sad.webp",
+      "pout": "norm2/down-pout.webp",
+      "yawn": "norm2/down-yawn.webp",
+      "daze": "norm2/down-daze.webp",
+      "blink": "norm2/down-blink.webp",
+      "salute": "norm2/down-salute.webp",
+      "book": "norm2/down-book.webp",
+      "pat": "norm2/down-pat.webp"
+    },
+    "knit": {
+      "shy": "norm2/knit-shy.webp",
+      "sing": "norm2/knit-sing.webp",
+      "heart": "norm2/knit-heart.webp",
+      "sleep": "norm2/knit-sleep.webp",
+      "sit": "norm2/knit-sit.webp",
+      "dance": "norm2/knit-dance.webp",
+      "dance2": "norm2/knit-dance2.webp",
+      "dance3": "norm2/knit-dance3.webp",
+      "drag": "norm2/knit-drag.webp",
+      "sad": "norm2/knit-sad.webp",
+      "pout": "norm2/knit-pout.webp",
+      "yawn": "norm2/knit-yawn.webp",
+      "daze": "norm2/knit-daze.webp",
+      "blink": "norm2/knit-blink.webp",
+      "salute": "norm2/knit-salute.webp",
+      "book": "norm2/knit-book.webp",
+      "pat": "norm2/knit-pat.webp"
+    }
+  },
+  "cushion": "norm2/cushion.webp",
+  "songs": [
+    "audio/songs/song1.m4a",
+    "audio/songs/song2.m4a",
+    "audio/songs/song3.m4a",
+    "audio/songs/song4.m4a",
+    "audio/songs/song5.m4a",
+    "audio/songs/song6.m4a",
+    "audio/songs/song7.m4a",
+    "audio/songs/song8.m4a"
+  ],
+  "expPrefix": {
+    "bunny": "norm/",
+    "lolita": "norm/lolita/",
+    "down": "norm/down/",
+    "knit": "norm/knit/"
+  },
+  "lines": [
+    "我想和你谈论宇宙和天空",
+    "祝你有良好的睡眠，健康的身体，希望你快乐，像树一样枝繁叶茂，永远有健康的身体和美好的人生",
+    "人生迷茫是常态，难过想哭不必硬扛，世事好坏相伴，愿你往后只流幸福的泪水",
+    "好好吃饭哦",
+    "好困呀，记得今天也要早点睡觉"
+  ],
+  "sleepLine": "晚安，我先睡啦",
+  "loveLine": "爱你呀",
+  "emotion": {
+    "lonelyLines": [
+      "你去哪了…",
+      "陪我一下嘛～",
+      "我在这儿等你好久了"
+    ],
+    "sadLines": [
+      "……",
+      "你是不是把我忘了",
+      "一个人有点无聊"
+    ],
+    "poutLines": [
+      "哼，不理你了",
+      "你自己忙吧",
+      "我不说话了"
+    ],
+    "lonelyAfter": 55,
+    "sadAfter": 100,
+    "poutAfter": 150,
+    "recoverAfter": 180
+  },
+  "zones": {
+    "head": {
+      "label": "点头部",
+      "moods": [
+        "shy"
+      ]
+    },
+    "body": {
+      "label": "戳身体",
+      "moods": [
+        "angry"
+      ]
+    },
+    "feet": {
+      "label": "点脚下",
+      "moods": [
+        "sing"
+      ]
+    }
+  },
+  "items": [
+    {
+      "id": "01",
+      "name": "开心·笑到捂肚子",
+      "mood": "happy",
+      "anim": "bounce",
+      "sfx": "sfx/01.wav"
+    },
+    {
+      "id": "02",
+      "name": "开心·麻薯波浪",
+      "mood": "happy",
+      "anim": "bounce",
+      "sfx": "sfx/02.wav"
+    },
+    {
+      "id": "03",
+      "name": "开心·快乐起飞",
+      "mood": "happy",
+      "anim": "bounce",
+      "sfx": "sfx/03.wav"
+    },
+    {
+      "id": "04",
+      "name": "撒娇·心动软糖",
+      "mood": "shy",
+      "anim": "sway",
+      "sfx": "sfx/04.wav"
+    },
+    {
+      "id": "05",
+      "name": "撒娇·黏人麦芽糖",
+      "mood": "shy",
+      "anim": "sway",
+      "sfx": "sfx/05.wav"
+    },
+    {
+      "id": "06",
+      "name": "撒娇·委屈化水",
+      "mood": "shy",
+      "anim": "sway",
+      "sfx": "sfx/06.wav"
+    },
+    {
+      "id": "07",
+      "name": "生气·鼓鼓河豚",
+      "mood": "angry",
+      "anim": "shake",
+      "sfx": "sfx/07.wav"
+    },
+    {
+      "id": "08",
+      "name": "生气·漏气坐地",
+      "mood": "angry",
+      "anim": "shake",
+      "sfx": "sfx/08.wav"
+    },
+    {
+      "id": "09",
+      "name": "生气·炸毛刺猬",
+      "mood": "angry",
+      "anim": "shake",
+      "sfx": "sfx/09.wav"
+    },
+    {
+      "id": "10",
+      "name": "哭·融化的奶盖",
+      "mood": "cry",
+      "anim": "tremble",
+      "sfx": "sfx/10.wav"
+    },
+    {
+      "id": "11",
+      "name": "哭·强颜欢笑",
+      "mood": "cry",
+      "anim": "tremble",
+      "sfx": "sfx/11.wav"
+    },
+    {
+      "id": "12",
+      "name": "搞怪·开屏孔雀",
+      "mood": "funny",
+      "anim": "wiggle",
+      "sfx": "sfx/12.wav"
+    },
+    {
+      "id": "13",
+      "name": "搞怪·顿悟小灯泡",
+      "mood": "funny",
+      "anim": "wiggle",
+      "sfx": "sfx/13.wav"
+    },
+    {
+      "id": "14",
+      "name": "搞怪·社死番茄",
+      "mood": "funny",
+      "anim": "wiggle",
+      "sfx": "sfx/14.wav"
+    },
+    {
+      "id": "15",
+      "name": "搞怪·灵魂出窍",
+      "mood": "funny",
+      "anim": "wiggle",
+      "sfx": "sfx/15.wav"
+    }
+  ]
+}
