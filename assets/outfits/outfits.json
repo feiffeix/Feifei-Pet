@@ -26,6 +26,30 @@
       "id": "knit",
       "name": "藏蓝毛衣",
       "frames": ["knit/1.webp", "knit/2.webp"]
+    },
+    {
+      "id": "night",
+      "name": "睡衣抱猪",
+      "hidden": true,
+      "frames": ["night/1.webp", "night/2.webp"]
+    },
+    {
+      "id": "summer-sailor",
+      "name": "夏日水手服",
+      "group": "summer",
+      "frames": ["summer/sailor.png"]
+    },
+    {
+      "id": "summer-swim",
+      "name": "海边泳装",
+      "group": "summer",
+      "frames": ["summer/swim.png"]
+    },
+    {
+      "id": "summer-cover",
+      "name": "薄纱开衫",
+      "group": "summer",
+      "frames": ["summer/cover.png", "summer/cover2.png"]
     }
   ]
 }

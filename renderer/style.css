@@ -746,3 +746,258 @@ body.chat-open .chatbar {
     transform: translateX(-50%) rotate(-0.4deg) translateY(1px) scale(0.995, 0.998);
   }
 }
+
+/* 退场：轻轻往上飘一点、缩一点，然后淡出去 */
+body.farewell {
+  opacity: 0;
+  transform: translateY(-18px) scale(0.94);
+  transition: opacity 0.95s ease, transform 0.95s cubic-bezier(0.33, 1.15, 0.6, 1);
+  pointer-events: none;
+}
+
+/* 最后缩成一颗小光点，再散掉 */
+body.farewell-dot {
+  transform: translateY(-46px) scale(0.06);
+  filter: brightness(1.5) blur(0.4px);
+  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.4, 0, 0.7, 0.5),
+    filter 0.55s ease;
+}
+
+/* 启动时先淡入，别硬蹦出来 */
+body.booting {
+  opacity: 0;
+}
+
+/* 老板键：蹲下躲起来 */
+body.hiding {
+  transform: translateY(16px) scale(0.88);
+  opacity: 0;
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.4, 0, 0.6, 1);
+  pointer-events: none;
+}
+
+/* 回来时先探一下头，再站好 */
+body.showing {
+  animation: pet-appear 0.55s cubic-bezier(0.22, 1.2, 0.4, 1);
+}
+
+@keyframes pet-appear {
+  0% {
+    transform: translateY(18px) scale(0.9);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(-4px) scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.spark {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #ffe6f2 40%, rgba(255, 214, 236, 0) 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.farewell-dot .spark {
+  animation: spark-out 0.9s ease-out forwards;
+}
+
+@keyframes spark-out {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2) translateY(-26px);
+  }
+}
+
+/* ---------- 夜里：睡衣抱猪，犯困 / 熟睡 ---------- */
+/* 换睡衣时的渐隐渐显 */
+body.night-fade .pet-img {
+  opacity: 0 !important;
+  transition: opacity 0.4s ease;
+}
+
+/* 犯困：身体缓慢起伏呼吸，整个人轻轻晃，像在打瞌睡 */
+.pet-img.dozing {
+  animation: pet-doze 5.4s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+
+.pet-img.dozing.deep {
+  animation: pet-doze-deep 7.6s ease-in-out infinite;
+}
+
+@keyframes pet-doze {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) rotate(0.5deg) scale(1, 1);
+  }
+  30% {
+    transform: translateX(-50%) translateY(-1.5px) rotate(1.7deg) scale(0.997, 1.005);
+  }
+  62% {
+    transform: translateX(-50%) translateY(1px) rotate(-1.1deg) scale(1.003, 0.996);
+  }
+}
+
+@keyframes pet-doze-deep {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) rotate(0.2deg) scale(1, 1);
+  }
+  45% {
+    transform: translateX(-50%) translateY(1.5px) rotate(-0.8deg) scale(0.995, 1.006);
+  }
+}
+
+/* 脑袋一点：往下一沉再慢慢抬起来 */
+.pet-img.nod {
+  animation: pet-nod 1.15s cubic-bezier(0.4, 0, 0.3, 1);
+  transform-origin: 50% 100%;
+}
+
+@keyframes pet-nod {
+  0% {
+    transform: translateX(-50%) translateY(0) rotate(0deg);
+  }
+  38% {
+    transform: translateX(-50%) translateY(4px) rotate(-3.6deg) scale(0.998, 0.994);
+  }
+  72% {
+    transform: translateX(-50%) translateY(1px) rotate(-1.4deg);
+  }
+  100% {
+    transform: translateX(-50%) translateY(0) rotate(0deg);
+  }
+}
+
+/* 抱紧一点小猪 */
+.pet-img.hugging {
+  animation: pet-hug 0.95s ease-in-out;
+  transform-origin: 50% 68%;
+}
+
+@keyframes pet-hug {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+  40% {
+    transform: translateX(-50%) scale(1.022, 1.012) translateY(-1px);
+  }
+  70% {
+    transform: translateX(-50%) scale(1.008) translateY(0);
+  }
+}
+
+/* 低功耗：老板键藏起来 / 收到托盘里时，所有动画暂停 */
+body.paused .pet-img,
+body.paused .bubble,
+body.paused .fx .star,
+body.paused .dream .z,
+body.paused .note {
+  animation-play-state: paused !important;
+}
+
+/* ---------- 鼠标靠近：她会侧身看过来 ---------- */
+body.watching .pet-img {
+  transform: translateX(-50%) rotate(var(--look-tilt, 0deg));
+  transition: transform 0.35s ease-out;
+}
+
+body.watching .pet-img.show {
+  transition: transform 0.35s ease-out, opacity 0.2s ease;
+}
+/* ---------- 低功耗：少动、少动画 ---------- */
+body.low-power .cloud,
+body.low-power .spark,
+body.low-power .zzz {
+  display: none !important;
+}
+body.low-power .pet-layer,
+body.low-power .pose {
+  animation-duration: 6s !important;
+}
+body.low-power #stage {
+  filter: none;
+}
+
+/* ---------- 夏日氛围 ---------- */
+body.summer-mode .pet-img.show {
+  animation: summer-sway 5.6s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+@keyframes summer-sway {
+  0%, 100% { transform: translateX(-50%) rotate(0deg); }
+  50% { transform: translateX(calc(-50% - 1px)) rotate(-0.8deg); }
+}
+body.summer-mode .pet-img.show::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 24% 18%, rgba(255, 255, 255, 0.9) 0 2px, transparent 3px),
+    radial-gradient(circle at 74% 42%, rgba(255, 236, 170, 0.85) 0 1.6px, transparent 3px);
+  opacity: 0.55;
+  animation: summer-glint 7s ease-in-out infinite;
+}
+@keyframes summer-glint {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 0.6; }
+}
+body.paused.summer-mode .pet-img.show,
+body.night-mode.summer-mode .pet-img.show,
+body.low-power.summer-mode .pet-img.show {
+  animation: none;
+}
+body.paused .pet-img.show::after,
+body.night-mode .pet-img.show::after,
+body.low-power .pet-img.show::after {
+  display: none;
+}
+
+/* ---------- 通用小特效（没有表情帧时兜底） ---------- */
+.fx2 {
+  position: absolute;
+  left: 50%;
+  bottom: 232px;
+  transform: translateX(-50%) scale(0.6);
+  font-size: 20px;
+  line-height: 1;
+  color: #ff7aa8;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.fx2.show { opacity: 1; transform: translateX(-50%) scale(1); animation: fx-float 2.4s ease-out forwards; }
+.fx2-anger { color: #ff5a5a; }
+.fx2-tears { color: #6fb7ff; }
+.fx2-zzz { color: #7a8aa0; font-size: 15px; letter-spacing: 1px; }
+@keyframes fx-float {
+  0% { opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.7); }
+  30% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-16px) scale(1); }
+}
+body.low-power .fx2 { display: none; }
+
+

@@ -242,7 +242,7 @@ if (Test-Path -LiteralPath $TargetRoot) {
 }
 New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null
 
-$rcArgs = @($src, $TargetRoot, "/E", "/MOVE", "/NFL", "/NDL", "/NJH", "/NJS", "/R:1", "/W:1")
+$rcArgs = @($src, $TargetRoot, "/E", "/COPY:DAT", "/NFL", "/NDL", "/NJH", "/NJS", "/R:1", "/W:1")
 $rcArgs += "/XD"
 $rcArgs += @("shots", ".git")
 $rcArgs += "/XF"
@@ -250,6 +250,7 @@ $rcArgs += @("pet-state.json", "*.zip", "*.log")
 & robocopy @rcArgs | Out-Null
 if ($LASTEXITCODE -ge 8) { Say "复制文件失败（robocopy $LASTEXITCODE）。" "Red"; exit 1 }
 Ok "放好了"
+New-Item -ItemType File -Force -Path (Join-Path $TargetRoot ".feifei-installed") | Out-Null
 
 }
 
@@ -281,19 +282,15 @@ if (-not $NoAutoStart) {
 }
 
 # 附一个卸载脚本，方便别人反悔
+$uninstallPs1 = Join-Path $TargetRoot "卸载霏霏.ps1"
+if (Test-Path -LiteralPath (Join-Path $src "卸载霏霏.ps1")) {
+  Copy-Item -LiteralPath (Join-Path $src "卸载霏霏.ps1") -Destination $uninstallPs1 -Force
+}
 $uninstall = Join-Path $TargetRoot "卸载霏霏.bat"
 $unText = @"
 @echo off
 chcp 65001 >nul
-echo 正在卸载霏霏...
-del /f /q "%USERPROFILE%\Desktop\霏霏.lnk" 2>nul
-del /f /q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\霏霏.lnk" 2>nul
-taskkill /f /im electron.exe >nul 2>&1
-cd /d "%~dp0.."
-timeout /t 1 >nul
-rd /s /q "$TargetRoot" 2>nul
-echo 卸载完成，桌面图标和开机自启都清掉了。
-pause
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0卸载霏霏.ps1"
 "@
 [System.IO.File]::WriteAllText($uninstall, $unText, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -316,7 +313,12 @@ Say ""
 
 if (-not $NoLaunch) {
   Say "把她叫出来..." "Cyan"
-  Start-Process -FilePath $exe -ArgumentList ('"' + $TargetRoot + '"') -WorkingDirectory $TargetRoot
+  try {
+    Start-Process -FilePath $exe -ArgumentList ('"' + $TargetRoot + '"') -WorkingDirectory $TargetRoot
+  } catch {
+    Say "启动没成功：$($_.Exception.Message)" "Yellow"
+    Say "如果是杀毒软件拦了，点「允许 / 信任」后，双击桌面的「霏霏」再试一次。" "Yellow"
+  }
 }
 
 Say "日志：$LogFile"

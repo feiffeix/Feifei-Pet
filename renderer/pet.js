@@ -165,7 +165,74 @@ function anchorBubble() {
   } catch (e) {}
 }
 
+/* 台词 → 语音文件。气泡里冒出来的这句话，就用同一个声音念出来 */
+const VOICE_MAP = {
+  '哦哦……好想去海边。': 'wave1',
+  '唉，好想去海边玩～': 'wave2',
+  '海风吹过来啦，哦哦~': 'wave3',
+  '我想和你谈论宇宙和天空': 'line-sky',
+  '祝你有良好的睡眠，健康的身体，希望你快乐，像树一样枝繁叶茂，永远有健康的身体和美好的人生': 'line-wish1',
+  '人生迷茫是常态，难过想哭不必硬扛，世事好坏相伴，愿你往后只流幸福的泪水': 'line-wish2',
+  '好好吃饭哦': 'line-eat',
+  '好困呀，记得今天也要早点睡觉': 'line-sleep',
+  '晚安，我先睡啦': 'sleep-line',
+  '爱你呀': 'love-line',
+  '我先回家啦，明天见～': 'farewell',
+  '你去哪了…': 'emo-lonely1',
+  '陪我一下嘛～': 'emo-lonely2',
+  '我在这儿等你好久了': 'emo-lonely3',
+  '你是不是把我忘了': 'emo-sad1',
+  '一个人有点无聊': 'emo-sad2',
+  '哼，不理你了': 'emo-pout1',
+  '你自己忙吧': 'emo-pout2',
+  '我不说话了': 'emo-pout3',
+  '羞羞~': 'change1',
+  '换衣服啦，不许偷看哦': 'change2',
+  '哎呀别盯着看嘛~': 'change3',
+  '好啦，我不生气了': 'calm',
+  '我醒啦~': 'wake-line',
+  '生命给了我多少积雪，我就能遇到多少春天': 'line-spring',
+  '鹅鹅~谢谢': 'feed-thanks',
+  '哼，你才是笨蛋': 'nick-tease',
+  '嘿嘿，叫我干嘛呀': 'nick-shy',
+  '我们更亲近了一点呢': 'levelup',
+  '早安呀，今天也要好好的': 'morning',
+  '哦哦？': 'doze1',
+  '再睡五分钟…': 'doze2',
+  '放学啦，我们走吧': 'cheer',
+  '节日快乐呀，今天也要开心': 'festival',
+  '哦哦，好吧，下次见，记得想我呀': 'farewell2',
+  '哦哦，回来啦': 'comeback',
+  '我是霏霏，住在你电脑右下角。我会换衣服，会撒娇，也会听歌跳舞。你摸摸我的头，我会害羞。你学习的时候，我就在旁边陪着你。哦哦，鹅鹅，我们做个好朋友吧。': 'intro-line'
+};
+
+function voiceOf(text) {
+  const key = String(text == null ? '' : text).trim();
+  return VOICE_MAP[key] || '';
+}
+
+/* 念出来，顺便把气泡显示时长拉到语音长度，别话说一半字就没了 */
+function speakText(text, ms) {
+  const key = voiceOf(text);
+  if (!key) return ms;
+  const a = loadSfx(key);
+  const now = Date.now();
+  // 同一句 4 秒内不重复开口，连续点也不会叠成一团
+  if (text === lastVoiceText && now - lastVoiceTextAt < 4000) return ms;
+  if (now - lastVoiceAt < 550 && text !== lastVoiceText) {
+    // 上一句还没说完，新的一句就让气泡先走，别抢声音
+    return ms;
+  }
+  lastVoiceText = text;
+  lastVoiceTextAt = now;
+  lastVoiceAt = now;
+  playSfx(key, 0.9);
+  const dur = a && isFinite(a.duration) ? a.duration : 0;
+  return dur > 0 ? Math.max(ms, Math.round(dur * 1000) + 700) : ms;
+}
+
 function say(text, ms = 3400) {
+  ms = speakText(text, ms);
   bubbleTextEl.textContent = text;
   anchorBubble();
   bubbleEl.classList.add('show');
@@ -317,7 +384,16 @@ function update(dt) {
 }
 
 let last = performance.now();
+let lastPaint = 0;
+
 function loop(now) {
+  // 降帧：平时 30 帧，夜里/暂停时更低，CPU 别一直烤着
+  const gap = paused ? 140 : nightOn ? 70 : lowPower ? 80 : 33;
+  if (now - lastPaint < gap) {
+    requestAnimationFrame(loop);
+    return;
+  }
+  lastPaint = now;
   const dt = Math.min(0.06, (now - last) / 1000);
   last = now;
   update(dt);
@@ -391,6 +467,59 @@ function motionUrl(id) {
 const sfxPool = {};
 const SFX_VOL = 0.72;
 
+/* ---------- 双模式 / 配置 / 音频队列 ---------- */
+let MODE = 'creator';
+let CREATOR_ALIAS = '创造者';
+let FRIEND_NICKNAME = '';
+let awaitingCode = false;
+let masterVolume = 0.75;
+let speechRate = 1;
+let quietMode = 'off';
+let quietUntil = 0;
+let lastSpokeAt = 0;
+let modeGreeted = false;
+let booted = false;
+let welcomePending = false;
+
+function greetFriend() {
+  const nick = FRIEND_NICKNAME || '';
+  if (!nick) {
+    say('欢迎来玩呀', 2200);
+    return;
+  }
+  // 语音是一条固定的「你好呀～」，名字走在气泡里，改名字也不用重新配音
+  playSfx('hi-friend', 0.92);
+  bubbleTextEl.textContent = nick + '，你好呀～我在这儿陪你';
+  anchorBubble();
+  bubbleEl.classList.add('show');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), 3600);
+  if (hasPose('heart')) {
+    showPose('heart', { cls: 'pos-bounce' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 2800);
+  }
+  burst();
+}
+
+function sayComeback() {
+  if (farewelling) return;
+  if (sleeping || nightOn || listening || singing || dancing) return;
+  if (MODE === 'friend' && FRIEND_NICKNAME) {
+    greetFriend();
+    return;
+  }
+  if (FRIEND_NICKNAME) say('哦哦，回来啦，' + FRIEND_NICKNAME, 2600);
+  else say('哦哦，回来啦', 2400);
+  if (hasPose('heart')) {
+    showPose('heart', { cls: 'pos-sway' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 2200);
+  }
+}
+
 function sfxPath(name) {
   return '../assets/audio/sfx/' + name + '.wav';
 }
@@ -408,14 +537,63 @@ function loadSfx(name) {
   return sfxPool[name] || null;
 }
 
+let activeSfx = null;
+let lastVoiceAt = 0;
+let lastVoiceText = '';
+let lastVoiceTextAt = 0;
+
+function setQuiet(mode) {
+  if (mode !== 'hour' && mode !== 'today' && mode !== 'mute' && mode !== 'off') mode = 'off';
+  quietMode = mode;
+  if (mode === 'hour') quietUntil = Date.now() + 60 * 60 * 1000;
+  else if (mode === 'today') {
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    quietUntil = end.getTime();
+  } else quietUntil = 0;
+  if (mode !== 'off' && mode !== 'mute') {
+    // 到点自动解除，不用她一直哑着
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => {
+      quietMode = 'off';
+      quietUntil = 0;
+    }, Math.max(1000, quietUntil - Date.now()));
+  }
+}
+let quietTimer = null;
+
+// 现在能不能出声（静音 / 安静一小时 / 今天别说话 都拦住）
+function voiceBlocked() {
+  if (muted) return true;
+  if (quietMode === 'off') return false;
+  if (quietMode === 'mute') return true;
+  if (quietUntil && Date.now() > quietUntil) {
+    quietMode = 'off';
+    return false;
+  }
+  return true;
+}
+
 function playSfx(name, vol) {
   if (!name) return;
+  if (voiceBlocked()) return;
   const a = loadSfx(name);
   if (!a) return;
+  // 同一时间只留一条声音，新的开口前先把旧的收掉
+  if (activeSfx && activeSfx !== a) {
+    try {
+      activeSfx.pause();
+      activeSfx.currentTime = 0;
+    } catch (err) {
+      /* 忽略 */
+    }
+  }
+  activeSfx = a;
   try {
     a.pause();
     a.currentTime = 0;
-    a.volume = vol == null ? SFX_VOL : vol;
+    a.volume = Math.max(0, Math.min(1, (vol == null ? SFX_VOL : vol) * masterVolume));
+    a.playbackRate = speechRate;
     const p = a.play();
     if (p && p.catch) p.catch(() => {});
   } catch (err) {
@@ -424,6 +602,7 @@ function playSfx(name, vol) {
 }
 
 function stopAllSfx() {
+  activeSfx = null;
   for (const key of Object.keys(sfxPool)) {
     try {
       sfxPool[key].pause();
@@ -459,6 +638,8 @@ function preloadAll() {
   if (cushionFile && cushionEl) cushionEl.src = '../assets/motions/' + cushionFile;
   for (let i = 1; i <= 15; i += 1) loadSfx(('0' + i).slice(-2));
   ['shy', 'yawn', 'wake', 'drag', 'lonely', 'pout', 'salute', 'book', 'pat', 'miss'].forEach(loadSfx);
+  // 台词语音，提前缓存好，第一次说也不卡
+  Object.keys(VOICE_MAP).forEach((t) => loadSfx(VOICE_MAP[t]));
 }
 
 function visibleLayer() {
@@ -574,6 +755,22 @@ function stripExt(p) {
   return base.replace(/\.[^./]+$/, '');
 }
 
+/* 没有表情帧时的小特效：爱心、生气、眼泪、汗、Zzz */
+const fxNode = document.getElementById('fx2');
+let fxTimer = null;
+
+function fxShow(type, ms) {
+  if (!fxNode || paused || nightOn || document.body.classList.contains('hiding')) return;
+  if (document.body.classList.contains('low-power')) return;
+  const glyph = { heart: '♥', shy: '♥', anger: '💢', tears: '💧', sweat: '💧', zzz: 'Z z' }[type] || '♥';
+  fxNode.textContent = glyph;
+  fxNode.className = 'fx2 show fx-' + type;
+  clearTimeout(fxTimer);
+  fxTimer = setTimeout(() => {
+    fxNode.className = 'fx2';
+  }, ms || 1600);
+}
+
 function animateCurrentFrame(anim, hold) {
   const el = visibleLayer();
   if (!el) return;
@@ -639,7 +836,14 @@ async function sing() {
   clearEmotion(true);
   touch();
   burst();
-  if (!hasPose('sing')) return;
+  if (!hasPose('sing')) {
+    // 新衣服没有抱吉他的图：留在本衣服上摇一摇，照样唱
+    animateCurrentFrame('sway', 2600);
+    fxShow('heart', 2000);
+    playSfx('sing', 0.6);
+    say('这套没有吉他，我照样给你唱～', 2600);
+    return;
+  }
   const ok = await showPose('sing', { cls: 'singing' });
   if (!ok) return;
 
@@ -693,9 +897,10 @@ function spawnZ() {
   if (!dreamEl) return;
   const z = document.createElement('span');
   z.className = 'z';
-  z.textContent = 'Z';
+  const pool = ['Z', 'z', 'z', '✦'];
+  z.textContent = pool[Math.floor(Math.random() * pool.length)];
   z.style.left = 50 + Math.random() * 16 + '%';
-  z.style.fontSize = (9 + Math.random() * 5).toFixed(1) + 'px';
+  z.style.fontSize = (8 + Math.random() * 4).toFixed(1) + 'px';
   z.style.setProperty('--drift', Math.round((Math.random() - 0.5) * 20) + 'px');
   dreamEl.appendChild(z);
   setTimeout(() => z.remove(), 2700);
@@ -704,6 +909,11 @@ function spawnZ() {
 async function sleep() {
   if (sleeping) {
     wake();
+    return;
+  }
+  // 有睡衣套素材就走“打哈欠 → 换睡衣 → 犯困”的完整流程
+  if (nightReady()) {
+    enterNight({ auto: false });
     return;
   }
   if (!hasPose('sleep')) {
@@ -724,6 +934,10 @@ async function sleep() {
 
 function wake(quiet) {
   if (!sleeping) return;
+  if (nightOn) {
+    wakeFromNight(quiet);
+    return;
+  }
   sleeping = false;
   clearInterval(dreamTimer);
   dreamTimer = null;
@@ -737,6 +951,9 @@ function wake(quiet) {
 }
 
 /* ---------- 听歌：坐垫 + 耳机 + 摇头 ---------- */
+
+let muted = false;
+let paused = false;
 
 const listenAudio = new Audio();
 listenAudio.volume = 0.58;
@@ -769,7 +986,9 @@ async function listen() {
   }
   if (listenStarting) return;
   if (!hasPose('sit')) {
-    say('这套还没做听歌的样子', 2000);
+    animateCurrentFrame('sway', 2400);
+    fxShow('heart', 1800);
+    say('这套没有小板凳，我就站着听你放歌～', 2800);
     return;
   }
   listenStarting = true;
@@ -784,6 +1003,9 @@ async function listen() {
   if (!ok) return;
 
   listening = true;
+  resetDayIfNeeded();
+  bond.listens += 1;
+  addBond(4);
   document.body.classList.add('listening');
   anchorBubble();
   nextSong();
@@ -821,7 +1043,10 @@ async function dance() {
     return;
   }
   if (!hasPose('dance')) {
-    say('这套还没做跳舞的样子', 2000);
+    animateCurrentFrame('bounce', 3600);
+    fxShow('heart', 2000);
+    playSfx('dance', 0.6);
+    say('没有舞裙也能跳两下～', 2600);
     return;
   }
   stopSing(true);
@@ -882,7 +1107,9 @@ function stopDance(quiet) {
       /* 忽略 */
     }
   }
-  if (!quiet && poseKindNow === 'dance') hidePose();
+  // 不管停在哪个舞姿帧上，都要平滑收回来，别僵在最后一帧
+  poseEl.classList.remove('dancing');
+  if (poseVisible() || poseKindNow) hidePose();
 }
 
 /* ---------- 眨眼 / 打哈欠 / 发呆 ---------- */
@@ -972,9 +1199,9 @@ const EMO = {
   lonelyLines: ['你去哪了…', '陪我一下嘛～', '我在这儿等你好久了'],
   sadLines: ['……', '你是不是把我忘了', '一个人有点无聊'],
   poutLines: ['哼，不理你了', '你自己忙吧', '我不说话了'],
-  lonelyAfter: 55,
-  sadAfter: 100,
-  poutAfter: 150,
+  lonelyAfter: 1800,
+  sadAfter: 2100,
+  poutAfter: 2400,
   recoverAfter: 180
 };
 
@@ -989,7 +1216,7 @@ function pickEmoLine(list) {
 
 async function enterEmotion(level) {
   emotion = level;
-  if (!emotionAt) emotionAt = Date.now();
+  emotionAt = Date.now();
 
   if (level === 'lonely') {
     if (!(await showPose('shy', { cls: 'pos-sway' }))) return;
@@ -1011,7 +1238,7 @@ async function enterEmotion(level) {
     if (emotion === 'lonely') say(pickEmoLine(EMO.lonelyLines), 2600);
     else if (emotion === 'sad') say(pickEmoLine(EMO.sadLines), 2400);
     else if (emotion === 'pout') say(pickEmoLine(EMO.poutLines), 2600);
-  }, 28000);
+  }, 60000);
 }
 
 function clearEmotion(quiet) {
@@ -1020,6 +1247,7 @@ function clearEmotion(quiet) {
   emotionAt = 0;
   clearInterval(emotionSayTimer);
   emotionSayTimer = null;
+  lastInteract = Date.now();
   if (was !== 'idle' && poseKindNow !== 'sing' && poseKindNow !== 'sit' && poseKindNow !== 'dance' && !sleeping) {
     hidePose();
   }
@@ -1035,7 +1263,7 @@ function tickEmotion() {
     return;
   }
 
-  if (Date.now() - emotionAt >= EMO.recoverAfter * 1000) {
+  if (emotion === 'pout' && Date.now() - emotionAt >= EMO.recoverAfter * 1000) {
     clearEmotion(false);
     return;
   }
@@ -1169,6 +1397,7 @@ function burst() {
 function scheduleAuto() {
   clearTimeout(autoTimer);
   autoTimer = null;
+  if (nightOn) return;
   const outfit = currentOutfit();
   if (!outfit || outfit.frames.length < 2) return;
   const wait = (autoSeconds + Math.random() * 6) * 1000;
@@ -1201,9 +1430,37 @@ function setOutfitById(id, opts) {
   if (at < 0) return false;
   if (at === currentIndex && !(opts && opts.force)) return true;
 
+  const picked = outfits[at];
+  // 手动换装优先：选睡衣就进夜间，选别的就安静退出夜间，并压住自动哄睡
+  if (picked && picked.id === 'night') {
+    if (!nightOn) {
+      touch();
+      enterNight({ auto: false });
+      return true;
+    }
+  } else if (nightOn) {
+    nightCooldownUntil = Date.now() + 45 * 60 * 1000;
+    wakeFromNight(true).then(() => {
+      if (currentOutfit() && currentOutfit().id !== id) setOutfitById(id, { force: true });
+    });
+    return true;
+  } else {
+    // 手动挑的衣服优先，别过一会儿又被自动哄睡换回睡衣
+    nightCooldownUntil = Date.now() + 45 * 60 * 1000;
+  }
+
   const firstPaint = !imageMode;
   currentIndex = at;
   frameIndex = 0;
+
+  // 换新衣服先回到平静状态，别把上一个动作/情绪带过去
+  if (dancing) stopDance(true);
+  if (singing) stopSing(true);
+  if (listening) stopListening(true);
+  if (poseKindNow) hidePose();
+  clearEmotion(true);
+  const fit = currentOutfit();
+  document.body.classList.toggle('summer-mode', !!(fit && fit.group === 'summer'));
 
   if (firstPaint) {
     paint(true);
@@ -1212,7 +1469,48 @@ function setOutfitById(id, opts) {
     switchWithShy(currentOutfit().frames[0]);
     scheduleAuto();
   }
+  if (fit && (fit.group === 'summer' || fit.id === 'night')) {
+    setTimeout(() => summerHello(fit), 620);
+  }
   return true;
+}
+
+/* ---------- 夏日装扮的小氛围 ---------- */
+const SUMMER_LINES = [
+  { text: '哦哦……好想去海边。', sfx: 'wave1' },
+  { text: '唉，好想去海边玩～', sfx: 'wave2' },
+  { text: '海风吹过来啦，哦哦~', sfx: 'wave3' }
+];
+let summerSayAt = 0;
+let summerIdx = -1;
+
+function summerLine(force) {
+  const now = Date.now();
+  if (!force && now - summerSayAt < 45000) return;
+  summerSayAt = now;
+  summerIdx = (summerIdx + 1) % SUMMER_LINES.length;
+  const item = SUMMER_LINES[summerIdx];
+  playSfx(item.sfx, 0.9);
+  bubbleTextEl.textContent = item.text;
+  anchorBubble();
+  bubbleEl.classList.add('show');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), 3200);
+}
+
+function summerHello(outfit) {
+  if (!outfit || sleeping || nightOn || listening || singing || dancing) return;
+  // 先做个遮阳/开心的小动作，再说一句
+  if (hasPose('shy')) {
+    showPose('shy', { cls: 'pos-sway' });
+    setTimeout(() => {
+      if (poseKindNow === 'shy') hidePose();
+    }, 1900);
+  } else {
+    animateCurrentFrame('sway', 1500);
+  }
+  fxShow('heart', 1800);
+  setTimeout(() => summerLine(true), 350);
 }
 
 function cycleOutfit() {
@@ -1259,15 +1557,27 @@ function applyOutfitData(data) {
   }
   if (Array.isArray(data.songs) && data.songs.length) songList = data.songs;
   if (data.cushion) cushionFile = data.cushion;
-  if (Array.isArray(data.lines) && data.lines.length) monologueLines = data.lines.filter(Boolean);
-  if (data.sleepLine) sleepLine = data.sleepLine;
+  if (Array.isArray(data.lines) && data.lines.length) monologueLines = data.lines.filter(Boolean);  if (data.sleepLine) sleepLine = data.sleepLine;
   if (data.loveLine) loveLine = data.loveLine;
+  if (data.bond) applyBond(data.bond);
+  if (typeof data.countdown === 'string' && data.countdown) countdownAt = data.countdown;
+  if (data.mode) applyModeData(data);
+  if (typeof data.welcomePending === 'boolean') welcomePending = data.welcomePending;
+  if (!booted) {
+    booted = true;
+    setTimeout(() => {
+      document.body.classList.remove('booting');
+      if (!welcomePending) setTimeout(() => sayComeback(), 900);
+    }, 420);
+  }
   autoSeconds = Number(data.autoSeconds) || 14;
   preloadAll();
   const index = Math.max(0, Math.min(outfits.length - 1, Number(data.index) || 0));
   const changed = before !== outfits[index].id;
   currentIndex = index;
   if (changed) frameIndex = 0;
+  const loaded = currentOutfit();
+  document.body.classList.toggle('summer-mode', !!(loaded && loaded.group === 'summer'));
   paint(!imageMode);
 }
 
@@ -1295,33 +1605,59 @@ function picsIn(mood) {
 let pokes = [];
 const POKE_LINES = ['不理你了！', '哼，别戳我', '再戳就生气了', '你好烦哦'];
 const HEAD_LINES = ['嘿嘿，痒~', '摸摸头嘛', '别揉啦~'];
+const CREATOR_HEAD_LINES = ['哦哦~被你摸头最舒服啦', '创造者的手最温柔了', '再摸一下嘛，鹅鹅'];
 const CRY_LINES = ['你欺负我……', '我要哭了', '呜呜呜'];
 
 function reactTo(zone) {
   touch();
+  resetDayIfNeeded();
 
   if (zone === 'head') {
-    // 撒娇：点头部
-    const list = picsIn('shy');
+    bond.pats += 1;
+    addBond(4);
+    // 撒娇：点头部；新衣服没有这张图就留在本衣服上晃一晃
     if (hasPose('shy')) {
       showPose('shy', { cls: 'pos-sway' });
       setTimeout(() => {
         if (poseKindNow === 'shy') hidePose();
       }, 1600);
-    } else if (list.length) {
-      playMotion(list[Math.floor(Math.random() * list.length)].id);
+    } else {
+      animateCurrentFrame('sway', 1400);
+      fxShow('heart', 1600);
     }
     burst();
     playSfx('04', 0.6);
-    say(HEAD_LINES[Math.floor(Math.random() * HEAD_LINES.length)], 1400);
+    if (MODE === 'creator') {
+      say(CREATOR_HEAD_LINES[Math.floor(Math.random() * CREATOR_HEAD_LINES.length)], 2000);
+    } else {
+      say(HEAD_LINES[Math.floor(Math.random() * HEAD_LINES.length)], 1400);
+    }
     pokes = [];
     return;
   }
 
   if (zone === 'body') {
+    bond.pokes += 1;
+    addBond(2);
     const now = Date.now();
     pokes = pokes.filter((t) => now - t < 2600);
     pokes.push(now);
+
+    if (MODE === 'creator') {
+      // 创造者戳她，她不生气，只会凑过来
+      const shyList = picsIn('shy');
+      if (hasPose('shy')) {
+        showPose('shy', { cls: 'pos-sway' });
+        setTimeout(() => {
+          if (poseKindNow === 'shy') hidePose();
+        }, 1500);
+      } else if (shyList.length) {
+        playMotion(shyList[Math.floor(Math.random() * shyList.length)].id);
+      }
+      burst();
+      say('干嘛呀，鹅鹅~', 1600);
+      return;
+    }
 
     if (pokes.length >= 3) {
       pokes = [];
@@ -1386,6 +1722,8 @@ function splitText(text, maxLen) {
 function saySplit(text, perMs) {
   const segs = splitText(text, 24);
   const ms = perMs || 2400;
+  // 长句是一整段语音，这里整句念一次，别跟着分段重复念
+  speakText(text, 0);
   segs.forEach((seg, i) => {
     setTimeout(() => say(seg, ms), i * ms);
   });
@@ -1410,7 +1748,7 @@ function scheduleMonologue() {
   const wait = 36000 + Math.random() * 28000;
   monoTimer = setTimeout(() => {
     const text = monologueLines[monologueAt % Math.max(1, monologueLines.length)];
-    if (!monologueBlocked() && text) {
+    if (!monologueBlocked() && text && Date.now() - lastInteract > 20000) {
       saySplit(text);
       monologueAt = (monologueAt + 1) % monologueLines.length;
     }
@@ -1477,6 +1815,66 @@ const CHAT_RULES = [
     hold: 3200
   },
   {
+    keys: ['还有多久', '倒计时', '几点放学', '几点下课', '几点下班'],
+    special: 'countdown'
+  },
+  {
+    keys: ['你是谁', '介绍一下', '介绍下', '介绍自己', '你叫什么', '你的人设', '人设'],
+    special: 'intro'
+  },
+  {
+    keys: ['好感', '羁绊', '亲密度', '几级', '等级'],
+    special: 'bond'
+  },
+  {
+    keys: ['今天怎么样', '今天过得', '今天干啥', '汇报', '陪了我多久', '陪我多久', '陪了多久'],
+    special: 'day'
+  },
+  {
+    keys: ['早安', '早上好'],
+    pose: 'heart',
+    cls: 'pos-bounce',
+    sfx: 'miss',
+    line: '早安呀，今天也要好好的',
+    hold: 2600
+  },
+  {
+    keys: ['晚安', '睡啦', '睡觉', '困了', '我要睡'],
+    special: 'sleep'
+  },
+  {
+    keys: ['投喂', '零食', '奶茶', '吃点', '喂我', '饿了'],
+    special: 'feed'
+  },
+  {
+    keys: ['唱首歌', '唱歌', '唱一个'],
+    special: 'sing'
+  },
+  {
+    keys: ['跳舞', '跳个舞', '跳一个'],
+    special: 'dance'
+  },
+  {
+    keys: ['听歌', '听会儿歌', '放首歌'],
+    special: 'listen'
+  },
+  {
+    keys: ['霏宝', '宝贝', '小可爱', '宝儿'],
+    pose: 'shy',
+    cls: 'pos-sway',
+    sfx: 'shy',
+    line: '嘿嘿，叫我干嘛呀',
+    hold: 2400
+  },
+  {
+    keys: ['笨蛋', '小笨蛋', '傻瓜'],
+    pose: 'pout',
+    cls: 'pouting',
+    sfx: 'pout',
+    line: '哼，你才是笨蛋',
+    hold: 2800
+  },
+  {
     keys: ['霏霏', '菲菲', '飞飞'],
     pose: 'salute',
     cls: 'standing',
@@ -1492,7 +1890,7 @@ const CHAT_UNKNOWN = ['嗯？我好像没听懂…', '再说一遍嘛，我在�
 async function chatAct(kind, opts) {
   const o = opts || {};
   touch();
-  if (sleeping) wake(true);
+  if (sleeping && !nightOn) wake(true);
   stopSing(true);
   stopListening(true);
   stopDance(true);
@@ -1501,8 +1899,27 @@ async function chatAct(kind, opts) {
 
   const src = poseSrc(kind);
   if (!src) {
-    say('这套衣服还没有这个动作', 1800);
-    return false;
+    // 新衣服没有这个姿势的图：留在当前衣服上，用程序动效 + 小特效兜底
+    const animMap = {
+      shy: 'sway',
+      heart: 'bounce',
+      sing: 'sway',
+      listen: 'sway',
+      book: 'sway',
+      salute: 'bounce',
+      pat: 'sway',
+      pout: 'shake',
+      cry: 'shake'
+    };
+    const fxMap = { shy: 'shy', heart: 'heart', pat: 'heart', cry: 'tears', pout: 'anger', book: 'heart' };
+    animateCurrentFrame(animMap[kind] || 'bounce', Math.max(1400, o.hold || 2000));
+    if (fxMap[kind]) fxShow(fxMap[kind], 2000);
+    if (o.sfx) playSfx(o.sfx, 0.72);
+    if (o.line) {
+      const ms = o.sayMs || Math.min(4400, 900 + String(o.line).length * 200);
+      say(o.line, ms);
+    }
+    return true;
   }
   burst();
   const ok = await showPose(kind, { cls: o.cls || 'pos-bounce' });
@@ -1530,14 +1947,181 @@ function matchChat(text) {
 }
 
 async function handleChat(text) {
-  const rule = matchChat(text);
+  const raw = String(text == null ? '' : text).trim();
+  if (awaitingCode) {
+    awaitingCode = false;
+    if (window.petAPI && window.petAPI.setMode) window.petAPI.setMode({ mode: 'creator', code: raw });
+    return;
+  }
+  const creatorHit = raw.match(/创造者模式\s*([\s\S]*)$/);
+  if (creatorHit) {
+    const code = (creatorHit[1] || '').trim();
+    if (!code) {
+      awaitingCode = true;
+      say('暗号呢？说「创造者模式 你的暗号」', 2800);
+      return;
+    }
+    if (window.petAPI && window.petAPI.setMode) window.petAPI.setMode({ mode: 'creator', code });
+    return;
+  }
+  if (/朋友模式|访客模式/.test(raw)) {
+    if (window.petAPI && window.petAPI.setMode) window.petAPI.setMode({ mode: 'friend' });
+    return;
+  }
+  const setFriend = raw.match(/^设置朋友[:：\s]*(.)/);
+  if (setFriend) {
+    if (MODE !== 'creator') {
+      say('这个只有创造者能设置哦', 2200);
+      return;
+    }
+    if (window.petAPI && window.petAPI.friendSetup) window.petAPI.friendSetup(setFriend[1]);
+    return;
+  }
+  const bindHit = raw.match(/^绑定[:：\s]*(\S+)/) || raw.match(/^([\u4e00-\u9fa5]{2}-\d{4})$/);
+  if (bindHit) {
+    if (window.petAPI && window.petAPI.friendBind) window.petAPI.friendBind(bindHit[1]);
+    return;
+  }
+  if (/^退出$|关闭霏霏|退出霏霏/.test(raw)) {
+    if (window.petAPI && window.petAPI.quitApp) window.petAPI.quitApp();
+    return;
+  }
+
+  // 口头禅彩蛋：哦哦 / 鹅鹅 / 刷屏 / 鬼脸
+  if (/哦哦哦哦+/.test(raw)) {
+    state.mood = 'angry';
+    state.moodLeft = 2.4;
+    if (hasPose('pout')) {
+      showPose('pout', { cls: 'pos-shake' });
+      setTimeout(() => {
+        if (poseKindNow === 'pout') hidePose();
+      }, 2000);
+    }
+    say('哦你个头啦，别一直哦了', 2200);
+    return;
+  }
+  if (/鹅鹅鹅鹅*/.test(raw) && raw.length >= 3) {
+    state.mood = 'angry';
+    state.moodLeft = 2;
+    say('鹅鹅鹅！吵死啦', 2000);
+    return;
+  }
+  if (/^(哦鹅|鹅哦)$/.test(raw)) {
+    state.mood = 'funny';
+    state.moodLeft = 2.2;
+    if (hasPose('pout')) {
+      showPose('pout', { cls: 'pos-sway' });
+      setTimeout(() => {
+        if (poseKindNow === 'pout') hidePose();
+      }, 1800);
+    }
+    say('略略略，做个鬼脸', 1800);
+    return;
+  }
+  if (/^(哦哦|哦)$/.test(raw)) {
+    if (hasPose('shy')) {
+      showPose('shy', { cls: 'pos-sway' });
+      setTimeout(() => {
+        if (poseKindNow === 'shy') hidePose();
+      }, 1500);
+    }
+    say('哦哦？', 1500);
+    return;
+  }
+  if (/^(鹅鹅)$/.test(raw)) {
+    gooseCount = Date.now() - gooseLastAt < 8000 ? gooseCount + 1 : 1;
+    gooseLastAt = Date.now();
+    if (gooseCount >= 3) {
+      gooseCount = 0;
+      say('鹅鹅鹅！那我转个圈给你看', 1600);
+      setTimeout(() => dance(), 500);
+    } else {
+      say('鹅鹅~', 1500);
+      burst();
+    }
+    return;
+  }
+
+  // 小玩具
+  if (/猜拳/.test(raw)) return playGuess();
+  if (/今天吃啥|吃什么|吃啥/.test(raw)) return pickFood();
+  if (/^复读/.test(raw)) {
+    const t = raw.replace(/^复读[:：\s]*/, '');
+    say(t ? '复读：' + t : '复读：' + (lastChatText || '鹅鹅'), 2400);
+    return;
+  }
+  if (/番茄钟|陪学/.test(raw)) return startPomodoro(/45/.test(raw) ? 45 : 25);
+
+  lastChatText = raw;
+  if (/安静|别说了|不要说话|别吵|闭嘴/.test(raw)) {
+    setQuiet('hour');
+    if (window.petAPI && window.petAPI.setConfig) window.petAPI.setConfig({ quiet: 'hour' });
+    say('好，我安静一小时，就出气泡不出声', 2600);
+    return;
+  }
+  if (/可以说话了|出声吧|说话吧|恢复说话|不用安静/.test(raw)) {
+    setQuiet('off');
+    if (window.petAPI && window.petAPI.setConfig) window.petAPI.setConfig({ quiet: 'off' });
+    say('哦哦，我又能说话啦', 2200);
+    return;
+  }
+  if (/霏霏控制台|打开控制台/.test(raw)) {
+    if (MODE === 'creator') {
+      say('好，菜单给你打开', 1600);
+      if (window.petAPI && window.petAPI.menu) window.petAPI.menu();
+    } else {
+      say('这个只有创造者能开哦', 2200);
+    }
+    return;
+  }
+  const rule = matchChat(raw);
   if (!rule) {
     touch();
+    resetDayIfNeeded();
+    bond.chats += 1;
+    addBond(2);
     state.mood = 'happy';
     state.moodLeft = 1.4;
     say(CHAT_UNKNOWN[Math.floor(Math.random() * CHAT_UNKNOWN.length)], 2200);
     return;
   }
+  resetDayIfNeeded();
+  bond.chats += 1;
+  if (rule.special === 'intro') return introSelf();
+  if (rule.special === 'bond') {
+    addBond(2);
+    return bondReport();
+  }
+  if (rule.special === 'day') {
+    addBond(2);
+    return dayReport();
+  }
+  if (rule.special === 'countdown') {
+    addBond(2);
+    return countdownReport();
+  }
+  if (rule.special === 'sleep') {
+    if (hasPose('shy')) chatAct('shy', { cls: 'pos-sway', sfx: 'shy', line: '好，那我去睡啦', hold: 1200 });
+    setTimeout(() => sleep(), 700);
+    return;
+  }
+  if (rule.special === 'feed') {
+    addBond(2);
+    return feed('snack');
+  }
+  if (rule.special === 'sing') {
+    addBond(4);
+    return sing();
+  }
+  if (rule.special === 'dance') {
+    addBond(4);
+    return dance();
+  }
+  if (rule.special === 'listen') {
+    addBond(4);
+    return listen();
+  }
+  addBond(3);
   await chatAct(rule.pose, {
     cls: rule.cls,
     sfx: rule.sfx,
@@ -1621,13 +2205,21 @@ function setHover(inside) {
 }
 
 async function beginDragPose() {
-  if (sleeping) wake(true);
+  if (sleeping && !nightOn) wake(true);
   stopSing(true);
   stopListening(true);
   stopDance(true);
   clearEmotion(true);
   hideBubble();
-  if (!hasPose('drag')) return;
+  if (!hasPose('drag')) {
+    // 新衣服没有专门的拖拽图：保留当前衣服，套上被拎起来的动效
+    draggingPose = true;
+    layers.forEach((el) => {
+      if (el.classList.contains('show')) el.classList.add('pet-drag', 'snap');
+    });
+    playSfx('drag', 0.55);
+    return;
+  }
   draggingPose = true;
   const ok = await showPose('drag', { cls: 'pet-drag', instant: true });
   if (!ok) draggingPose = false;
@@ -1637,12 +2229,19 @@ async function beginDragPose() {
 function endDragPose() {
   if (!draggingPose) return;
   draggingPose = false;
+  layers.forEach((el) => el.classList.remove('pet-drag', 'snap'));
   hidePose();
 }
 
 window.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   if (!insideZone(e.clientX, e.clientY)) return;
+  if (locked) {
+    // 位置锁着的时候，只当她被戳了一下，窗口不动
+    touch();
+    reactTo(zoneAt(e.clientX, e.clientY));
+    return;
+  }
   touch();
   pointerDown = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
   state.dragging = true;
@@ -1690,7 +2289,9 @@ function endPointer(e, cancelled) {
   if (draggingPose) endDragPose();
 
   if (quick && !cancelled) {
-    if (sleeping) {
+    if (nightOn) {
+      nightTouchReact();
+    } else if (sleeping) {
       wake();
     } else if (listening) {
       stopListening();
@@ -1723,6 +2324,13 @@ window.addEventListener('contextmenu', (e) => {
   if (window.petAPI) window.petAPI.menu();
 });
 
+// 连点两下 = 让她自我介绍一下
+window.addEventListener('dblclick', (e) => {
+  if (!insideZone(e.clientX, e.clientY)) return;
+  e.preventDefault();
+  introSelf();
+});
+
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
 });
@@ -1744,6 +2352,7 @@ if (window.petAPI) {
   window.petAPI.onCursor(({ dx, dy }) => {
     state.eyeX = Math.max(-1, Math.min(1, Math.round(dx / 80)));
     state.eyeY = Math.max(-1, Math.min(1, Math.round(dy / 80)));
+    onCursorNear(dx, dy);
   });
 
   window.petAPI.onMotion(({ speed }) => {
@@ -1797,14 +2406,1141 @@ if (window.petAPI) {
     say(text, 6500);
   });
 
+  if (window.petAPI.onFarewell) window.petAPI.onFarewell(() => doFarewell());
+  if (window.petAPI.onFeed) window.petAPI.onFeed((kind) => feed(kind || 'snack'));
+  if (window.petAPI.onBondReport) window.petAPI.onBondReport(() => bondReport());
+  if (window.petAPI.onDayReport) window.petAPI.onDayReport(() => dayReport());
+  if (window.petAPI.onIntro) window.petAPI.onIntro(() => introSelf());
+  if (window.petAPI.onCountdown) window.petAPI.onCountdown((time) => setCountdown(time));
+  if (window.petAPI.onModeChanged)
+    window.petAPI.onModeChanged((data) => {
+      applyModeData(data);
+      if (data && data.mode === 'creator') say('欢迎回来，我的' + (data.creatorAlias || '创造者'), 2800);
+      else say('好，那我先按朋友模式来', 2400);
+    });
+  if (window.petAPI.onModeHint) window.petAPI.onModeHint((text) => say(text, 2600));
+  if (window.petAPI.onModeNeedCode)
+    window.petAPI.onModeNeedCode(() => {
+      awaitingCode = true;
+      say('要切回创造者？把暗号说给我听', 3000);
+    });
+  if (window.petAPI.onModeCodeWrong) window.petAPI.onModeCodeWrong(() => say('暗号不对哦，再想想', 2400));
+  if (window.petAPI.onVoiceTest)
+    window.petAPI.onVoiceTest(() => {
+      const keys = Object.keys(VOICE_MAP);
+      if (!keys.length) return;
+      say(keys[Math.floor(Math.random() * keys.length)], 2600);
+    });
+  if (window.petAPI.onWelcomeClosed)
+    window.petAPI.onWelcomeClosed((data) => {
+      const nick = data && data.nickname ? data.nickname : '';
+      touch();
+      setTimeout(() => {
+        if (sleeping || listening || singing || dancing) return;
+        if (nick) {
+          if (hasPose('heart')) {
+            showPose('heart', { cls: 'pos-bounce' });
+            setTimeout(() => {
+              if (poseKindNow === 'heart') hidePose();
+            }, 2600);
+          }
+          burst();
+          say(nick + '，你好呀～以后我就在这儿陪你了', 3600);
+        } else if (MODE === 'creator') {
+          say('欢迎回来，我的' + CREATOR_ALIAS, 2800);
+        }
+      }, 700);
+    });
+  if (window.petAPI.onBondResetDay)
+    window.petAPI.onBondResetDay(() => {
+      bond.pats = 0;
+      bond.pokes = 0;
+      bond.chats = 0;
+      bond.feeds = 0;
+      bond.listens = 0;
+      saveBondSoon();
+      say('今天的次数清空啦', 2000);
+    });
+  if (window.petAPI.onBoss)
+    window.petAPI.onBoss((data) => {
+      const hidden = !!(data && data.hidden);
+      muted = !!(data && data.muted);
+      if (muted) stopAllSfx();
+      if (hidden) {
+        hideBubble();
+        document.body.classList.remove('showing');
+        document.body.classList.add('hiding');
+        setPaused(true);
+      } else {
+        document.body.classList.remove('hiding');
+        setPaused(false);
+        document.body.classList.add('showing');
+        setTimeout(() => document.body.classList.remove('showing'), 720);
+        setTimeout(() => {
+          if (!sleeping && !nightOn) say('哦哦？', 1800);
+        }, 360);
+      }
+    });
+  if (window.petAPI.onMute)
+    window.petAPI.onMute((flag) => {
+      muted = !!flag;
+      if (muted) stopAllSfx();
+    });
+
+  if (window.petAPI.onLock)
+    window.petAPI.onLock((flag) => {
+      locked = !!flag;
+      say(locked ? '位置锁好啦，这下拖不动我了' : '好，又可以拖着我走啦', 2200);
+    });
+
+  if (window.petAPI.onPower)
+    window.petAPI.onPower((data) => {
+      lowPower = !!(data && data.low);
+      document.body.classList.toggle('low-power', lowPower);
+      say(lowPower ? '我先省点电，动作放慢一点' : '电省完啦，我精神回来了', 2200);
+    });
+
+  if (window.petAPI.onTool) window.petAPI.onTool((name) => runTool(name));
+
+  if (window.petAPI.onFriendSetup)
+    window.petAPI.onFriendSetup((r) => {
+      if (!r || !r.ok) {
+        say((r && r.error) || '没设置成功，再试一次', 2400);
+        return;
+      }
+      FRIEND_NICKNAME = r.nickname;
+      say('好呀，以后她叫' + r.nickname + '，口令是 ' + r.code + '（让她输入就能进来）', 5200);
+    });
+
+  if (window.petAPI.onFriendBind)
+    window.petAPI.onFriendBind((r) => {
+      if (!r || !r.ok) {
+        say((r && r.error) || '这个口令我认不出来', 2400);
+        return;
+      }
+      FRIEND_NICKNAME = r.nickname || '';
+      MODE = 'friend';
+      greetFriend();
+    });
+
   if (window.petAPI.getOutfits) {
     window.petAPI.getOutfits().then((data) => applyOutfitData(data)).catch(() => {});
   }
 }
+
+/* ---------- 退场：先道别，缩成小光点，再交给主进程关窗口 ---------- */
+
+let locked = false;
+let gooseCount = 0;
+let gooseLastAt = 0;
+let lastChatText = '';
+let lowPower = false;
+let farewelling = false;
+
+async function doFarewell() {
+  if (farewelling) return;
+  farewelling = true;
+
+  // 先把正在响的歌和语音掐掉，别和告别话叠在一起
+  try {
+    stopAllSfx();
+    if (waveCtx) stopWaves(true);
+  } catch (err) {
+    /* 忽略 */
+  }
+  if (dancing) stopDance(true);
+  if (singing) stopSing(true);
+  if (listening) stopListening(true);
+  if (nightOn) wakeFromNight(true);
+  sleeping = false;
+  clearEmotion(true);
+  hideBubble();
+
+  const a = loadSfx('farewell2');
+  const dur = (a && isFinite(a.duration) && a.duration > 0 ? a.duration : 2.5) * 1000;
+  playSfx('farewell2', 0.95);
+  say('哦哦，好吧，下次见，记得想我呀', Math.max(2200, dur + 600));
+
+  if (hasPose('heart')) showPose('heart', { cls: 'pos-sway' });
+
+  // 先点头告别，再淡出、缩成一颗光点
+  setTimeout(() => document.body.classList.add('farewell'), 780);
+  setTimeout(() => document.body.classList.add('farewell-dot'), Math.max(1250, dur - 380));
+
+  const done = () => {
+    if (window.petAPI && window.petAPI.farewellDone) window.petAPI.farewellDone();
+  };
+  setTimeout(done, Math.max(3000, dur + 500));
+  // 兜底：最多 4.6 秒一定关，别卡住不退
+  setTimeout(done, Math.max(4600, dur + 900));
+}
+
+/* ---------- 好感度 / 羁绊 ---------- */
+
+const BOND_TITLES = ['刚认识', '有点眼熟', '说得上话', '朋友', '好朋友', '很要好', '贴心', '很亲近', '离不开', '羁绊'];
+const BOND_UNLOCK = ['heart', 'dance', 'sing', 'listen', 'shy', 'book', 'salute', 'pat'];
+const POSE_NAMES = {
+  heart: '比心',
+  dance: '跳舞',
+  sing: '抱吉他唱歌',
+  listen: '戴耳机听歌',
+  shy: '捂脸害羞',
+  book: '抱书陪学',
+  salute: '立正',
+  pat: '摸摸头'
+};
+
+let bond = {
+  exp: 0,
+  level: 1,
+  pats: 0,
+  pokes: 0,
+  chats: 0,
+  feeds: 0,
+  listens: 0,
+  day: '',
+  unlocked: []
+};
+let bondSaveTimer = null;
+let bondLevelLock = false;
+
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+
+function bondNeed(level) {
+  return 28 + (level - 1) * 22;
+}
+
+function bondTitle(level) {
+  return BOND_TITLES[Math.min(BOND_TITLES.length - 1, Math.max(0, level - 1))];
+}
+
+function applyBond(data) {
+  if (!data || typeof data !== 'object') return;
+  bond.exp = Math.max(0, Number(data.exp) || 0);
+  bond.level = Math.max(1, Math.min(10, Number(data.level) || 1));
+  bond.pats = Math.max(0, Number(data.pats) || 0);
+  bond.pokes = Math.max(0, Number(data.pokes) || 0);
+  bond.chats = Math.max(0, Number(data.chats) || 0);
+  bond.feeds = Math.max(0, Number(data.feeds) || 0);
+  bond.listens = Math.max(0, Number(data.listens) || 0);
+  bond.day = String(data.day || '');
+  bond.unlocked = Array.isArray(data.unlocked) ? data.unlocked.slice(0, 20) : [];
+  resetDayIfNeeded();
+}
+
+function resetDayIfNeeded() {  const today = todayKey();
+  if (bond.day !== today) {
+    bond.day = today;
+    bond.pats = 0;
+    bond.pokes = 0;
+    bond.chats = 0;
+    bond.feeds = 0;
+    bond.listens = 0;
+  }
+}
+
+function saveBondSoon() {
+  clearTimeout(bondSaveTimer);
+  bondSaveTimer = setTimeout(() => {
+    if (window.petAPI && window.petAPI.saveBond) window.petAPI.saveBond(bond);
+  }, 800);
+}
+
+/* ---------- 创造者 / 朋友 双模式 ---------- */
+
+function applyModeData(data) {
+  if (!data) return;
+  if (data.mode === 'creator' || data.mode === 'friend') MODE = data.mode;
+  if (data.creatorAlias) CREATOR_ALIAS = data.creatorAlias;
+  if (typeof data.friendNickname === 'string') FRIEND_NICKNAME = data.friendNickname;
+  if (data.settings && typeof data.settings === 'object') {
+    if (typeof data.settings.volume === 'number') masterVolume = data.settings.volume;
+    if (typeof data.settings.rate === 'number') speechRate = data.settings.rate;
+    if (typeof data.settings.quiet === 'string' && data.settings.quiet !== quietMode)
+      setQuiet(data.settings.quiet);
+  }
+  if (MODE === 'creator') {
+    // 创造者：满级 ∞，全部解锁，不参与养成
+    bond.level = 10;
+    bond.exp = -1;
+    bond.unlocked = BOND_UNLOCK.slice();
+    bond.pats = bond.pats || 0;
+    document.body.classList.add('creator-mode');
+    if (!modeGreeted) {
+      modeGreeted = true;
+      setTimeout(() => {
+        if (MODE === 'creator' && !sleeping) say('你回来啦，我的' + CREATOR_ALIAS, 3000);
+      }, 4500);
+    }
+  } else {
+    document.body.classList.remove('creator-mode');
+    if (!data.bond) {
+      // 新朋友第一次来：从 0 开始
+      bond.exp = 0;
+      bond.level = 1;
+      bond.pats = 0;
+      bond.pokes = 0;
+      bond.chats = 0;
+      bond.feeds = 0;
+      bond.listens = 0;
+      bond.unlocked = [];
+    }
+  }
+}
+
+function addBond(n) {
+  if (!n) return;
+  resetDayIfNeeded();
+  if (MODE === 'creator') {
+    saveBondSoon();
+    return;
+  }
+  bond.exp += n;
+  let guard = 0;
+  while (bond.level < 10 && bond.exp >= bondNeed(bond.level) && guard < 10) {
+    bond.exp -= bondNeed(bond.level);
+    bond.level += 1;
+    guard += 1;
+    onBondLevelUp();
+  }
+  if (bond.level >= 10) bond.exp = Math.min(bond.exp, bondNeed(10) - 1);
+  saveBondSoon();
+}
+
+function onBondLevelUp() {
+  if (bondLevelLock) return;
+  bondLevelLock = true;
+  burst();
+  if (hasPose('heart') && !sleeping) {
+    showPose('heart', { cls: 'pos-bounce' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 2400);
+  }
+  say('我们更亲近了一点呢', 2600);
+  // 只要有一套衣服带着这个姿势，就算能解锁（夜里穿睡衣时也能正常解锁）
+  const anyPose = (k) => Object.keys(poseMap).some((id) => poseMap[id] && poseMap[id][k]);
+  const pool = BOND_UNLOCK.filter((k) => anyPose(k) && !bond.unlocked.includes(k));
+  if (pool.length) {
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    bond.unlocked.push(pick);
+    setTimeout(() => {
+      say('解锁了新的小动作：' + (POSE_NAMES[pick] || pick), 2800);
+    }, 3200);
+  }
+  setTimeout(() => {
+    bondLevelLock = false;
+  }, 4200);
+}
+
+function bondReport() {
+  resetDayIfNeeded();
+  touch();
+  if (hasPose('heart')) {
+    showPose('heart', { cls: 'pos-sway' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 2800);
+  }
+  if (MODE === 'creator') {
+    const list = [
+      '对你永远是满级 ∞ 呀，哦哦~',
+      '衣服、动作、语音都给你开着，随便点',
+      '今天摸头 ' + bond.pats + ' 次，聊天 ' + bond.chats + ' 句，投喂 ' + bond.feeds + ' 次'
+    ];
+    list.forEach((t, i) => setTimeout(() => say(t, 2800), i * 2300));
+    return;
+  }
+  const need = bondNeed(bond.level);
+  const left = Math.max(0, need - bond.exp);
+  const list = [
+    '现在是 ' + bond.level + ' 级，' + bondTitle(bond.level),
+    '再攒 ' + left + ' 点就能升级啦',
+    '今天摸头 ' + bond.pats + ' 次，聊天 ' + bond.chats + ' 句，投喂 ' + bond.feeds + ' 次'
+  ];
+  list.forEach((t, i) => setTimeout(() => say(t, 2800), i * 2300));
+}
+
+/* ---------- 今天怎么样：汇报陪伴数据 ---------- */
+
+const dayStartAt = Date.now();
+
+function moodWord() {
+  if (emotion === 'lonely') return '有点想你';
+  if (emotion === 'sad') return '有点低气压';
+  if (emotion === 'pout') return '在生闷气';
+  if (sleeping) return '困得不行';
+  if (listening) return '在听歌';
+  if (singing) return '在唱歌';
+  if (dancing) return '在跳舞';
+  return '心情挺好的';
+}
+
+function dayReport() {
+  resetDayIfNeeded();
+  touch();
+  const mins = Math.max(1, Math.round((Date.now() - dayStartAt) / 60000));
+  const list = [
+    '今天陪你 ' + (mins >= 60 ? Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分钟' : mins + ' 分钟') + '了',
+    '摸头 ' + bond.pats + ' 次，戳我 ' + bond.pokes + ' 次，聊天 ' + bond.chats + ' 句',
+    '我现在' + moodWord() + '，好感 ' + bond.level + ' 级'
+  ];
+  list.forEach((t, i) => setTimeout(() => say(t, 2800), i * 2350));
+}
+
+/* ---------- 投喂 ---------- */
+
+let audioCtx = null;
+
+// 没有现成的咀嚼音，用一小段滤波噪声合成三下“咔嚓”的吃东西声
+function playNom() {
+  try {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    audioCtx = audioCtx || new Ctor();
+    const ac = audioCtx;
+    if (ac.state === 'suspended') ac.resume();
+    for (let i = 0; i < 3; i += 1) {
+      const len = Math.round(ac.sampleRate * 0.16);
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let j = 0; j < len; j += 1) {
+        const env = Math.sin((Math.PI * j) / len);
+        d[j] = (Math.random() * 2 - 1) * env * 0.5;
+      }
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 850 + i * 120;
+      const g = ac.createGain();
+      g.gain.value = 0.16;
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(ac.destination);
+      src.start(ac.currentTime + i * 0.27);
+    }
+  } catch (err) {
+    /* 忽略 */
+  }
+}
+
+async function feed(kind) {
+  touch();
+  if (sleeping) wake(true);
+  stopSing(true);
+  stopListening(true);
+  stopDance(true);
+  clearEmotion(true);
+  resetDayIfNeeded();
+  bond.feeds += 1;
+  addBond(9);
+  playNom();
+  const happy = motions.filter((m) => m.mood === 'happy');
+  if (happy.length) {
+    playMotion(happy[Math.floor(Math.random() * happy.length)].id);
+  } else if (hasPose('heart')) {
+    showPose('heart', { cls: 'pos-bounce' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 1800);
+  }
+  burst();
+  setTimeout(() => {
+    say(kind === 'milktea' ? '奶茶！鹅鹅~谢谢' : '鹅鹅~谢谢', 2600);
+  }, 700);
+}
+
+/* ---------- 介绍自己 ---------- */
+
+const INTRO_TEXT =
+  '我是霏霏，住在你电脑右下角。我会换衣服，会撒娇，也会听歌跳舞。你摸摸我的头，我会害羞。你学习的时候，我就在旁边陪着你。哦哦，鹅鹅，我们做个好朋友吧。';
+let introBusy = false;
+
+async function introSelf() {
+  if (introBusy) return;
+  introBusy = true;
+  touch();
+  if (sleeping) {
+    await wakeFromNight(true);
+    await delay(400);
+  }
+  stopSing(true);
+  stopListening(true);
+  stopDance(true);
+  clearEmotion(true);
+  if (hasPose('heart')) await showPose('heart', { cls: 'pos-sway' });
+
+  const a = loadSfx('intro-line');
+  const dur = Math.max(6000, Math.round(((a && isFinite(a.duration) ? a.duration : 17) || 17) * 1000));
+  playSfx('intro-line', 0.92);
+  const segs = splitText(INTRO_TEXT, 22);
+  const per = Math.max(1600, Math.round(dur / segs.length));
+  segs.forEach((seg, i) => {
+    setTimeout(() => {
+      bubbleTextEl.textContent = seg;
+      anchorBubble();
+      bubbleEl.classList.add('show');
+      clearTimeout(bubbleTimer);
+    }, i * per);
+  });
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), dur + 700);
+  setTimeout(() => {
+    if (poseKindNow === 'heart') hidePose();
+    introBusy = false;
+  }, dur + 500);
+}
+
+/* ---------- 夜晚：打哈欠 → 渐隐换睡衣 → 犯困 → 熟睡 ---------- */
+
+let nightOn = false;
+let nightStage = 'off'; // off / drowsy / asleep
+let nightToken = 0;
+let nightPrevIndex = 0;
+let nightStartAt = 0;
+let nightHalfCount = 0;
+let nightAuto = false;
+let drawingPaused = false;
+let nightZzzTimer = null;
+let nightSleepTimer = null;
+let nightNodTimer = null;
+let nightHugTimer = null;
+let nightTickTimer = null;
+let nightCooldownUntil = 0;
+
+function nightIndexNow() {
+  return outfits.findIndex((o) => o.id === 'night');
+}
+
+function nightReady() {
+  const at = nightIndexNow();
+  return at >= 0 && outfits[at] && outfits[at].frames && outfits[at].frames.length > 0;
+}
+
+function nightFrames() {
+  const at = nightIndexNow();
+  return at >= 0 ? outfits[at].frames : [];
+}
+
+function eachNightLayer(fn) {
+  layers.forEach((el) => fn(el));
+}
+
+function clearNightAnim() {
+  eachNightLayer((el) => el.classList.remove('dozing', 'deep', 'nod', 'hugging'));
+}
+
+function applyNightAnim(deep) {
+  eachNightLayer((el) => {
+    el.classList.remove('nod', 'hugging');
+    el.classList.add('dozing');
+    el.classList.toggle('deep', !!deep);
+  });
+}
+
+function pulseNight(cls, hold) {
+  eachNightLayer((el) => {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  });
+  setTimeout(() => eachNightLayer((el) => el.classList.remove(cls)), hold || 900);
+}
+
+function restartNightZzz() {
+  clearInterval(nightZzzTimer);
+  nightZzzTimer = null;
+  if (!nightOn) return;
+  // 熟睡时 Z 冒得更慢，省电也不烦人
+  const period = nightStage === 'asleep' ? 3400 : 2500;
+  nightZzzTimer = setInterval(() => {
+    if (!nightOn || drawingPaused) return;
+    spawnZ();
+  }, period);
+}
+
+function scheduleNightDoze() {
+  clearTimeout(nightSleepTimer);
+  nightSleepTimer = setTimeout(async () => {
+    if (!nightOn || nightStage !== 'drowsy') return;
+    nightStage = 'asleep';
+    const frames = nightFrames();
+    if (frames.length > 1) {
+      frameIndex = 1;
+      await showFrame(frames[1], true);
+    }
+    applyNightAnim(true);
+    restartNightZzz();
+  }, 70000 + Math.random() * 30000);
+}
+
+function startNightIdle() {
+  stopNightIdle();
+  const nodLoop = () => {
+    nightNodTimer = setTimeout(() => {
+      if (nightOn && !drawingPaused) pulseNight('nod', 1200);
+      nodLoop();
+    }, 5200 + Math.random() * 4800);
+  };
+  nodLoop();
+  const hugLoop = () => {
+    nightHugTimer = setTimeout(() => {
+      if (nightOn && !drawingPaused) pulseNight('hugging', 1000);
+      hugLoop();
+    }, 11000 + Math.random() * 8000);
+  };
+  hugLoop();
+  restartNightZzz();
+}
+
+function stopNightIdle() {
+  clearTimeout(nightNodTimer);
+  clearTimeout(nightHugTimer);
+  clearTimeout(nightSleepTimer);
+  clearInterval(nightZzzTimer);
+  nightNodTimer = null;
+  nightHugTimer = null;
+  nightSleepTimer = null;
+  nightZzzTimer = null;
+}
+
+async function enterNight(opts) {
+  const o = opts || {};
+  if (nightOn || !nightReady()) return false;
+  if (o.auto && Date.now() < nightCooldownUntil) return false;
+  const token = ++nightToken;
+  nightOn = true;
+  nightStage = 'drowsy';
+  nightAuto = !!o.auto;
+  nightHalfCount = 0;
+  nightStartAt = Date.now();
+  sleeping = true;
+  touch();
+
+  stopSing(true);
+  stopListening(true);
+  stopDance(true);
+  clearEmotion(true);
+  hideBubble();
+  clearInterval(dreamTimer);
+  dreamTimer = null;
+  if (dreamEl) dreamEl.innerHTML = '';
+
+  // 先打个哈欠揉揉眼，别一下子换成睡衣
+  if (hasPose('yawn')) {
+    await showPose('yawn', { cls: 'yawning' });
+    playSfx('yawn', 0.72);
+    await delay(1250);
+    if (token !== nightToken) return false;
+    hidePose(true);
+  }
+  await delay(120);
+  if (token !== nightToken) return false;
+
+  document.body.classList.add('night-fade');
+  await delay(430);
+  if (token !== nightToken) return false;
+
+  nightPrevIndex = currentIndex;
+  currentIndex = Math.max(0, nightIndexNow());
+  frameIndex = 0;
+  paint(true);
+  clearNightAnim();
+  applyNightAnim(false);
+  document.body.classList.add('night-mode');
+  await delay(60);
+  document.body.classList.remove('night-fade');
+
+  startNightIdle();
+  scheduleNightDoze();
+  say(o.auto ? '好困呀，记得今天也要早点睡觉' : sleepLine, 2600);
+  return true;
+}
+
+async function nightTouchReact() {
+  if (!nightOn) return false;
+  touch();
+  nightHalfCount += 1;
+  pulseNight('hugging', 950);
+  if (nightHalfCount >= 3) {
+    await wakeFromNight(false);
+    return true;
+  }
+  if (nightHalfCount === 1) {
+    say('哦哦？', 1900);
+  } else {
+    say('再睡五分钟…', 2400);
+  }
+  // 被戳两下就困得更深了
+  if (nightStage === 'drowsy') {
+    nightStage = 'asleep';
+    const frames = nightFrames();
+    if (frames.length > 1) {
+      frameIndex = 1;
+      await showFrame(frames[1], true);
+    }
+    applyNightAnim(true);
+    restartNightZzz();
+    clearTimeout(nightSleepTimer);
+  }
+  return true;
+}
+
+async function wakeFromNight(quiet) {
+  if (!nightOn) return;
+  const token = ++nightToken;
+  nightOn = false;
+  nightStage = 'off';
+  sleeping = false;
+  nightHalfCount = 0;
+  // 手动叫醒后给她留一段清醒时间，别刚醒又被自动哄睡
+  nightCooldownUntil = Date.now() + 10 * 60 * 1000;
+  stopNightIdle();
+  if (dreamEl) dreamEl.innerHTML = '';
+
+  document.body.classList.add('night-fade');
+  await delay(quiet ? 230 : 420);
+  if (token !== nightToken) return;
+
+  clearNightAnim();
+  document.body.classList.remove('night-mode');
+  currentIndex = Math.max(0, Math.min(outfits.length - 1, nightPrevIndex));
+  if (currentOutfit() && currentOutfit().id === 'night') {
+    const other = outfits.findIndex((o) => o.id !== 'night');
+    currentIndex = other < 0 ? 0 : other;
+  }
+  frameIndex = 0;
+  paint(true);
+  document.body.classList.remove('night-fade');
+  scheduleAuto();
+
+  if (!quiet) {
+    lastInteract = Date.now();
+    burst();
+    playSfx('wake', 0.6);
+    const h = new Date().getHours();
+    say(h >= 5 && h < 11 ? '早安呀，今天也要好好的' : '我醒啦~', 2400);
+  }
+}
+
+function tickNight() {
+  if (drawingPaused) return;
+  const h = new Date().getHours();
+  const idleOk = !state.dragging && !listening && !singing && !dancing && !poseVisible();
+  if (!nightOn) {
+    if ((h >= 23 || h < 5) && idleOk && emotion === 'idle' && Date.now() >= nightCooldownUntil) {
+      enterNight({ auto: true });
+    }
+    return;
+  }
+  // 睡够一段时间后，天亮了就自己醒
+  if (h >= 7 && h < 22 && Date.now() - nightStartAt > 20 * 60 * 1000) {
+    wakeFromNight(false);
+  }
+}
+
+function startNightLoop() {
+  clearInterval(nightTickTimer);
+  nightTickTimer = setInterval(tickNight, 20000);
+}
+
+/* ---------- 下班 / 放学倒计时 ---------- */
+
+let countdownAt = '';
+let countdownDoneKey = '';
+let countdownTimer = null;
+
+function setCountdown(time) {
+  countdownAt = typeof time === 'string' ? time : '';
+  countdownDoneKey = '';
+  if (window.petAPI && window.petAPI.saveCountdown) window.petAPI.saveCountdown(countdownAt);
+  if (countdownAt) say('好，' + countdownAt + ' 一到我就喊你', 2200);
+}
+
+function countdownInfo() {
+  if (!countdownAt) return null;
+  const parts = String(countdownAt).split(':');
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!isFinite(h) || !isFinite(m)) return null;
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+  return { target, left: target.getTime() - now.getTime() };
+}
+
+async function cheerDone() {
+  touch();
+  resetDayIfNeeded();
+  addBond(3);
+  if (nightOn) await wakeFromNight(true);
+  stopSing(true);
+  stopListening(true);
+  stopDance(true);
+  clearEmotion(true);
+  await chatAct('dance', { cls: 'pos-bounce', line: '放学啦，我们走吧', hold: 6200 });
+  setTimeout(() => {
+    if (poseKindNow === 'dance') hidePose();
+  }, 6200);
+}
+
+function countdownReport() {
+  touch();
+  const info = countdownInfo();
+  if (!info) {
+    say('你还没设倒计时呀，右键菜单里挑个时间', 3200);
+    return;
+  }
+  if (info.left <= 0) {
+    say('今天已经到点啦，我们走', 2600);
+    return;
+  }
+  const mins = Math.max(1, Math.round(info.left / 60000));
+  const left = mins >= 60 ? Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分钟' : mins + ' 分钟';
+  say('还有 ' + left + '，' + countdownAt + ' 一到我就喊你', 3600);
+}
+
+function tickCountdown() {
+  if (paused) return;
+  const info = countdownInfo();
+  if (!info) return;
+  if (info.left > 0) {
+    if (countdownDoneKey && countdownDoneKey !== todayKey()) countdownDoneKey = '';
+    return;
+  }
+  const key = todayKey();
+  if (countdownDoneKey === key) return;
+  countdownDoneKey = key;
+  cheerDone();
+}
+
+/* ---------- 节日 / 特定日期祝福 ---------- */
+
+const FESTIVALS = {
+  '01-01': '元旦',
+  '02-14': '情人节',
+  '03-08': '女生节',
+  '05-01': '劳动节',
+  '06-01': '儿童节',
+  '09-10': '教师节',
+  '10-01': '国庆节',
+  '12-24': '平安夜',
+  '12-25': '圣诞节',
+  '12-31': '跨年夜'
+};
+
+function festivalKey() {
+  const d = new Date();
+  return ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+
+async function tickFestival() {
+  if (paused) return;
+  const key = festivalKey();
+  const name = FESTIVALS[key];
+  if (!name) return;
+  const mark = 'festival-' + new Date().getFullYear() + '-' + key;
+  try {
+    if (localStorage.getItem(mark)) return;
+    localStorage.setItem(mark, '1');
+  } catch (err) {
+    return;
+  }
+  if (nightOn) await wakeFromNight(true);
+  if (hasPose('heart')) {
+    showPose('heart', { cls: 'pos-bounce' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 3600);
+  }
+  burst();
+  say('今天是' + name + '！', 1800);
+  setTimeout(() => say('节日快乐呀，今天也要开心', 4200), 1700);
+}
+
+/* ---------- 鼠标靠近会看、会眨眼；离远了发会儿呆 ---------- */
+
+let lastNearReact = 0;
+let farSince = Date.now();
+
+function onCursorNear(dx, dy) {
+  if (paused) return;
+  const dist = Math.hypot(dx, dy);
+  const near = dist < 150 && dy < 60;
+  const canLook = !poseBusy() && !nightOn;
+  if (near && canLook) {
+    farSince = Date.now();
+    document.body.classList.add('watching');
+    const tilt = Math.max(-2.6, Math.min(2.6, dx / 45));
+    document.body.style.setProperty('--look-tilt', tilt.toFixed(2) + 'deg');
+    if (Date.now() - lastNearReact > 9000) {
+      lastNearReact = Date.now();
+      doBlink();
+    }
+  } else {
+    if (document.body.classList.contains('watching')) {
+      document.body.classList.remove('watching');
+      document.body.style.setProperty('--look-tilt', '0deg');
+    }
+    if (Date.now() - farSince > 22000 && canLook && !document.body.classList.contains('pose-solo')) {
+      farSince = Date.now();
+      if (Math.random() < 0.35) microExpression('daze', 'dazing', 2600);
+    }
+  }
+}
+
+/* ---------- 老板键：暂停动画 + 静音 ---------- */
+
+function setPaused(flag) {
+  paused = !!flag;
+  drawingPaused = paused;
+  document.body.classList.toggle('paused', paused);
+  if (paused) hideBubble();
+}
+
+countdownTimer = setInterval(tickCountdown, 20000);
+setInterval(tickFestival, 60000);
+setTimeout(tickFestival, 4000);
+
+// 夏天白天偶尔自己换上夏装，一天最多一次
+let summerAutoDay = '';
+setInterval(() => {
+  const now = new Date();
+  const h = now.getHours();
+  if (h < 10 || h > 17) return;
+  const today = now.toDateString();
+  if (summerAutoDay === today) return;
+  if (paused || nightOn || sleeping || listening || singing || dancing || poseVisible() || state.dragging) return;
+  const cur = currentOutfit();
+  if (!cur || cur.group === 'summer') return;
+  if (Math.random() > 0.3) return;
+  const list = outfits.filter((o) => o.group === 'summer');
+  if (!list.length) return;
+  summerAutoDay = today;
+  const pick = list[Math.floor(Math.random() * list.length)];
+  setOutfitById(pick.id);
+  if (window.petAPI) window.petAPI.saveOutfit(pick.id);
+}, 600000);
+
+// 待机时偶尔轻轻哼两声（合成音，音量很低，安静模式不响）
+let humCtx = null;
+let humAt = 0;
+
+function humOnce() {
+  if (voiceBlocked() || paused || nightOn || sleeping || listening || singing || dancing || lowPower) return;
+  if (Date.now() - humAt < 4 * 60 * 1000) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!humCtx) humCtx = new Ctx();
+  humAt = Date.now();
+  const t = humCtx.currentTime;
+  [392, 349].forEach((f, i) => {
+    const osc = humCtx.createOscillator();
+    const gain = humCtx.createGain();
+    const start = t + i * 0.55;
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(0.03, start + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.05);
+    osc.connect(gain);
+    gain.connect(humCtx.destination);
+    osc.start(start);
+    osc.stop(start + 1.15);
+  });
+}
+
+setInterval(() => {
+  if (Math.random() < 0.16) humOnce();
+}, 120000);
+
+// 穿夏日装时，待机偶尔轻声说一句海边的话（45 秒冷却，不打断正在做的事）
+setInterval(() => {
+  const cur = currentOutfit();
+  if (!cur || cur.group !== 'summer') return;
+  if (paused || nightOn || sleeping || listening || singing || dancing || poseVisible()) return;
+  if (document.body.classList.contains('hiding')) return;
+  if (Math.random() > 0.18) return;
+  summerLine(false);
+}, 60000);
 
 scheduleIdleFidget();
 scheduleMonologue();
 scheduleBlink();
 scheduleMicro();
 startEmotionLoop();
+startNightLoop();
 requestAnimationFrame(loop);
+
+/* ---------- 番茄钟 / 小玩意儿 ---------- */
+
+let pomodoroTimer = null;
+let pomodoroEnd = 0;
+
+function startPomodoro(min) {
+  clearTimeout(pomodoroTimer);
+  pomodoroEnd = Date.now() + min * 60000;
+  const line = min + ' 分钟，我抱着书陪你，别偷偷玩手机哦';
+  if (hasPose('book')) chatAct('book', { cls: 'holding', sfx: 'book', line, hold: 3200 });
+  else say(line, 3200);
+  addBond(2);
+  pomodoroTimer = setTimeout(finishPomodoro, min * 60000);
+}
+
+function finishPomodoro() {
+  pomodoroEnd = 0;
+  pomodoroTimer = null;
+  addBond(6);
+  burst();
+  if (hasPose('heart')) {
+    showPose('heart', { cls: 'pos-bounce' });
+    setTimeout(() => {
+      if (poseKindNow === 'heart') hidePose();
+    }, 2600);
+  }
+  playSfx('cheer', 0.9);
+  say('时间到啦，起来动一动，喝口水吧', 3200);
+}
+
+function replayLine() {
+  if (!lastChatText) {
+    say('你还没跟我说什么呢，我先复读一句「哦哦」', 2200);
+    return;
+  }
+  say('复读：' + lastChatText, 2400);
+}
+
+function playGuess() {
+  const mine = ['剪刀', '石头', '布'][Math.floor(Math.random() * 3)];
+  const moodLine = {
+    剪刀: '我出剪刀！咔嚓咔嚓',
+    石头: '我出石头！硬邦邦',
+    布: '我出布！把你包起来'
+  }[mine];
+  burst();
+  say(moodLine, 2000);
+}
+
+const FOOD_LIST = [
+  '今天吃番茄鸡蛋面吧，热乎乎的',
+  '吃个牛肉面，加个蛋',
+  '要不吃炒饭，快又香',
+  '吃点饺子吧，蘸醋',
+  '今天来碗粥，配个小菜',
+  '吃个汉堡，偶尔放纵一下',
+  '麻辣烫，微辣就好',
+  '吃饭团，边吃边看书'
+];
+
+function pickFood() {
+  say(FOOD_LIST[Math.floor(Math.random() * FOOD_LIST.length)], 2600);
+}
+
+function runTool(name) {
+  if (name === 'pomodoro25') return startPomodoro(25);
+  if (name === 'pomodoro45') return startPomodoro(45);
+  if (name === 'pomodoroStop') {
+    clearTimeout(pomodoroTimer);
+    pomodoroTimer = null;
+    pomodoroEnd = 0;
+    say('番茄钟先停啦，休息一下', 2200);
+    return;
+  }
+  if (name === 'replay') return replayLine();
+  if (name === 'guess') return playGuess();
+  if (name === 'food') return pickFood();
+  if (name === 'wave') return startWaves();
+  if (name === 'waveStop') return stopWaves();
+}
+
+/* ---------- 听海浪：程序生成的白噪音，不占素材 ---------- */
+let waveCtx = null;
+let waveGain = null;
+let waveNodes = [];
+
+function startWaves() {
+  if (waveCtx) {
+    say('海浪已经开着啦', 1600);
+    return;
+  }
+  if (voiceBlocked()) {
+    say('现在是安静模式，先开声音才能听海浪哦', 2600);
+    return;
+  }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) {
+    say('这台电脑放不出海浪声', 2200);
+    return;
+  }
+  waveCtx = new Ctx();
+  const seconds = 4;
+  const buf = waveCtx.createBuffer(1, waveCtx.sampleRate * seconds, waveCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.02 * white) / 1.02;
+    data[i] = last * 3.2;
+  }
+  const src = waveCtx.createBufferSource();
+  src.buffer = buf;
+  src.loop = true;
+  const filter = waveCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 720;
+  waveGain = waveCtx.createGain();
+  waveGain.gain.value = 0.001;
+  src.connect(filter);
+  filter.connect(waveGain);
+  waveGain.connect(waveCtx.destination);
+  src.start();
+  waveGain.gain.linearRampToValueAtTime(0.12, waveCtx.currentTime + 2.2);
+
+  // 慢慢起伏，像潮水来回
+  const lfo = waveCtx.createOscillator();
+  const lfoGain = waveCtx.createGain();
+  lfo.frequency.value = 0.09;
+  lfoGain.gain.value = 0.05;
+  lfo.connect(lfoGain);
+  lfoGain.connect(waveGain.gain);
+  lfo.start();
+  waveNodes = [src, lfo];
+  say('听，海浪的声音～', 2400);
+}
+
+function stopWaves(silent) {
+  if (!waveCtx) {
+    if (!silent) say('海浪已经停啦', 1400);
+    return;
+  }
+  try {
+    waveGain.gain.cancelScheduledValues(waveCtx.currentTime);
+    waveGain.gain.linearRampToValueAtTime(0.0001, waveCtx.currentTime + 0.6);
+  } catch (err) {
+    /* ignore */
+  }
+  const ctx = waveCtx;
+  setTimeout(() => {
+    waveNodes.forEach((n) => {
+      try {
+        n.stop();
+      } catch (err) {
+        /* ignore */
+      }
+    });
+    waveNodes = [];
+    try {
+      ctx.close();
+    } catch (err) {
+      /* ignore */
+    }
+  }, 700);
+  waveCtx = null;
+  waveGain = null;
+  say('海浪先停啦', 1600);
+}
+
+

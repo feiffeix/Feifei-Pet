@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, screen, Menu, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Notification, globalShortcut, Tray, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -15,6 +15,65 @@ const OUTFITS_FILE = path.join(OUTFIT_DIR, 'outfits.json');
 const MOTION_DIR = path.join(__dirname, 'assets', 'motions');
 const MOTIONS_FILE = path.join(MOTION_DIR, 'motions.json');
 const STATE_FILE = path.join(__dirname, 'pet-state.json');
+const FRIEND_STATE_FILE = path.join(__dirname, 'friend-state.json');
+const CONFIG_FILE = path.join(__dirname, 'config.json');
+
+const DEFAULT_CONFIG = {
+  mode: 'creator',
+  creator: { code: 'feifei', alias: '创造者', welcomed: false },
+  friend: { nickname: '', activatedAt: '', code: '', welcomed: false },
+  welcomeHidden: false,
+  reminderMinutes: 45,
+  volume: 0.7,
+  rate: 1,
+  quiet: 'off',
+  countdown: '',
+  aliases: ['周周', '李李'],
+  friends: []
+};
+
+let APP_VERSION = '1.2.0';
+try {
+  APP_VERSION = require('./package.json').version || APP_VERSION;
+} catch (err) {
+  /* 版本号读不到就用默认 */
+}
+
+let config = null;
+let savedBond = null;
+let countdownAt = '';
+
+function loadConfig() {
+  try {
+    if (fs.existsSync(CONFIG_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+      config = Object.assign({}, DEFAULT_CONFIG, raw);
+      config.creator = Object.assign({}, DEFAULT_CONFIG.creator, raw.creator || {});
+      config.friend = Object.assign({}, DEFAULT_CONFIG.friend, raw.friend || {});
+      if (!Array.isArray(config.friends)) config.friends = [];
+      if (!Array.isArray(config.aliases)) config.aliases = DEFAULT_CONFIG.aliases.slice();
+    } else {
+      config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+      fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+    }
+  } catch (err) {
+    config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  }
+  if (config.mode !== 'friend') config.mode = 'creator';
+  return config;
+}
+
+function saveConfig() {
+  try {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+  } catch (err) {
+    /* 写不了就算了，不影响运行 */
+  }
+}
+
+function stateFile() {
+  return config && config.mode === 'friend' ? FRIEND_STATE_FILE : STATE_FILE;
+}
 
 let win = null;
 let followMode = false;
@@ -26,6 +85,10 @@ let dragOffset = { x: 0, y: 0 };
 let passive = null;
 let tickTimer = null;
 let chatOpen = false;
+let tray = null;
+let bossHidden = false;
+let bossMuted = false;
+const BOSS_ACCEL = 'CommandOrControl+Shift+H';
 
 let outfits = [];
 let motions = [];
@@ -69,25 +132,37 @@ function loadOutfits() {
       return fs.existsSync(path.join(OUTFIT_DIR, f));
     });
     if (!frames.length) continue;
-    list.push({ id: item.id, name: item.name || item.id, frames });
+    list.push({ id: item.id, name: item.name || item.id, frames, hidden: !!item.hidden, group: item.group || '' });
   }
   outfits = list;
   return list;
 }
 
-function loadState() {
+function loadStateAll() {
   try {
-    const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    if (data && data.outfit) return data.outfit;
+    const data = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    if (data && typeof data === 'object') {
+      if (data.bond && typeof data.bond === 'object') savedBond = data.bond;
+      if (typeof data.countdown === 'string') countdownAt = data.countdown;
+      return data && data.outfit;
+    }
   } catch (err) {
     /* 首次运行没有存档 */
   }
   return null;
 }
 
+function loadState() {
+  return loadStateAll();
+}
+
 function saveState() {
   try {
-    fs.writeFileSync(STATE_FILE, JSON.stringify({ outfit: currentId }, null, 2), 'utf8');
+    fs.writeFileSync(
+      stateFile(),
+      JSON.stringify({ outfit: currentId, bond: savedBond, countdown: countdownAt }, null, 2),
+      'utf8'
+    );
   } catch (err) {
     /* 存不了就算了，不影响使用 */
   }
@@ -110,6 +185,20 @@ function outfitPayload() {
     lines: motionConfig.lines || [],
     sleepLine: motionConfig.sleepLine || '晚安，我先睡啦',
     loveLine: motionConfig.loveLine || '爱你呀',
+    bond: savedBond,
+    countdown: countdownAt,
+    mode: config.mode,
+    welcomePending:
+      !config.welcomeHidden &&
+      !(config.mode === 'friend' ? config.friend.welcomed : config.creator.welcomed),
+    creatorAlias: config.creator.alias || '创造者',
+    friendNickname: config.friend.nickname || '',
+    settings: {
+      volume: config.volume,
+      rate: config.rate,
+      quiet: config.quiet,
+      reminderMinutes: config.reminderMinutes
+    },
     autoSeconds: Math.max(4, Number(readOutfitFile().autoActionSeconds) || 14)
   };
 }
@@ -170,13 +259,77 @@ function setChatOpen(open) {
   }
 }
 
-function createWindow() {
+// 老板键：一键静音 + 藏到托盘，再按一次恢复
+function applyBoss(hide) {
+  if (!win) return;
+  bossHidden = !!hide;
+  bossMuted = !!hide;
+  if (bossHidden) {
+    // 先让她蹲下、淡出去，再真正隐藏窗口
+    send('boss', { hidden: true, muted: true });
+    if (tray) tray.setToolTip('霏霏正在托盘里休息（Ctrl+Shift+H 叫回来）');
+    setTimeout(() => {
+      if (win && !win.isDestroyed() && bossHidden) win.hide();
+    }, 470);
+  } else {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.setAlwaysOnTop(pinned, 'screen-saver');
+    send('boss', { hidden: false, muted: false });
+    if (tray) tray.setToolTip('霏霏桌宠');
+  }
+}
+
+function toggleBoss() {
+  applyBoss(!bossHidden);
+}
+
+function buildTray() {
+  if (tray) return;
+  const iconPath = path.join(__dirname, 'assets', 'ui', 'feifei.ico');
+  const icon = nativeImage.createFromPath(iconPath);
+  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray.setToolTip('霏霏桌宠');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: '显示霏霏',
+        click: () => applyBoss(false)
+      },
+      {
+        label: '藏到托盘（静音）',
+        click: () => applyBoss(true)
+      },
+      {
+        label: '静音 / 取消静音',
+        click: () => {
+          bossMuted = !bossMuted;
+          send('mute', bossMuted);
+        }
+      },
+      { type: 'separator' },
+      { label: '更多设置 / 使用说明…', click: () => { applyBoss(false); setTimeout(() => showMenu(), 200); } },
+      { label: '关于 / 使用说明', click: () => showWelcome() },
+      { label: '退出霏霏', click: () => farewellAndQuit() }
+    ])
+  );
+  tray.on('double-click', () => applyBoss(!bossHidden));
+  tray.on('click', () => {
+    if (bossHidden) applyBoss(false);
+  });
+}
+
+function createWindow(opts) {
+  const opt = opts || {};
   const area = screen.getPrimaryDisplay().workArea;
+  const saved = config.position;
+  const hasSaved = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y);
   win = new BrowserWindow({
+    show: !opt.hidden,
     width: WIN_W,
     height: WIN_H,
-    x: area.x + area.width - WIN_W - 50,
-    y: area.y + area.height - WIN_H - 10,
+    x: hasSaved ? Math.round(saved.x) : area.x + area.width - WIN_W - 50,
+    y: hasSaved ? Math.round(saved.y) : area.y + area.height - WIN_H - 10,
     transparent: true,
     frame: false,
     resizable: false,
@@ -200,8 +353,29 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.webContents.on('did-finish-load', () => {
-    send('config', { followMode, reminderMinutes, pinned });
+    send('config', { followMode, reminderMinutes, pinned, muted: bossMuted });
     pushOutfits();
+    if (bossHidden) send('boss', { hidden: true, muted: true });
+  });
+
+  // 拖到屏幕边缘/拔副屏时，自动拉回可见范围，并且记住坐标
+  let posTimer = null;
+  win.on('moved', () => {
+    clearTimeout(posTimer);
+    posTimer = setTimeout(() => {
+      if (!win || win.isDestroyed()) return;
+      clampToDisplay();
+      savePos();
+    }, 400);
+  });
+
+  win.on('close', (e) => {
+    // 点 X 只藏到托盘，右键「退出霏霏」才真退出
+    logMain('close event, quitting=' + quitting);
+    if (!quitting) {
+      e.preventDefault();
+      applyBoss(true);
+    }
   });
 
   win.on('closed', () => {
@@ -209,6 +383,7 @@ function createWindow() {
   });
 
   setPassive(false);
+  clampToDisplay();
 }
 
 function send(channel, payload) {
@@ -265,14 +440,155 @@ function applyOutfit(id) {
   send('outfit', { id, shy: true });
 }
 
+function setCountdown(time) {
+  countdownAt = typeof time === 'string' ? time : '';
+  saveState();
+  send('countdown:set', countdownAt);
+}
+
+// 创造者模式 / 朋友模式：两套存档分开，互不覆盖
+function applyMode(mode, opts) {
+  const next = mode === 'friend' ? 'friend' : 'creator';
+  config.mode = next;
+  saveConfig();
+  savedBond = null;
+  countdownAt = '';
+  const saved = loadStateAll();
+  if (outfits.some((o) => o.id === saved)) currentId = saved;
+  else if (outfits.length) currentId = outfits[0].id;
+  pushOutfits();
+  send('mode:changed', {
+    mode: next,
+    creatorAlias: config.creator.alias || '创造者',
+    friendNickname: config.friend.nickname || ''
+  });
+}
+
+/* ---------- 首次启动的使用说明卡 ---------- */
+
+let welcomeWin = null;
+
+function showWelcome() {
+  if (welcomeWin && !welcomeWin.isDestroyed()) {
+    welcomeWin.show();
+    welcomeWin.focus();
+    return;
+  }
+  const area = screen.getPrimaryDisplay().workArea;
+  const W = 420;
+  const H = 610;
+  welcomeWin = new BrowserWindow({
+    width: W,
+    height: H,
+    x: Math.round(area.x + (area.width - W) / 2),
+    y: Math.round(area.y + (area.height - H) / 2),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    skipTaskbar: false,
+    alwaysOnTop: true,
+    title: '霏霏 · 使用说明',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-welcome.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  welcomeWin.setAlwaysOnTop(true, 'screen-saver');
+  welcomeWin.loadFile(path.join(__dirname, 'renderer', 'welcome.html'), {
+    query: {
+      mode: config.mode,
+      nickname: config.mode === 'friend' ? config.friend.nickname || '' : '',
+      version: APP_VERSION,
+      again: config.welcomeHidden ? '1' : '0'
+    }
+  });
+  welcomeWin.on('closed', () => {
+    welcomeWin = null;
+  });
+}
+
+function maybeShowWelcome() {
+  if (config.welcomeHidden) return;
+  const slot = config.mode === 'friend' ? config.friend : config.creator;
+  if (slot.welcomed) return;
+  slot.welcomed = true;
+  saveConfig();
+  setTimeout(() => {
+    if (!farewelling) showWelcome();
+  }, 1500);
+}
+
+function resetFriendProgress() {  try {
+    fs.unlinkSync(FRIEND_STATE_FILE);
+  } catch (err) {
+    /* 没有就跳过 */
+  }
+  if (config.mode === 'friend') {
+    savedBond = null;
+    countdownAt = '';
+    currentId = outfits.length ? outfits[0].id : null;
+    saveState();
+    pushOutfits();
+  }
+}
+
+function toggleMode() {
+  if (config.mode === 'creator') {
+    applyMode('friend');
+    send('mode:hint', '已切到朋友模式，存档分开记');
+  } else {
+    send('mode:needCode');
+  }
+}
+
+function setQuietMode(mode) {
+  config.quiet = mode;
+  saveConfig();
+  pushOutfits();
+}
+
+function setVolume(v) {
+  config.volume = Math.max(0, Math.min(1, v));
+  saveConfig();
+  pushOutfits();
+}
+
+function toggleAutostart(on) {
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: !!on,
+      path: process.execPath,
+      args: [__dirname]
+    });
+  } catch (err) {
+    /* 被系统策略拦住就算了 */
+  }
+}
+
 function showMenu() {
   if (!win) return;
-  const outfitItems = outfits.map((o) => ({
-    label: o.name + (o.frames.length > 1 ? `（${o.frames.length} 个姿势）` : ''),
-    type: 'radio',
-    checked: currentId === o.id,
-    click: () => applyOutfit(o.id)
-  }));
+  // 睡衣这种“状态形态”不进换装菜单，只由睡觉流程自己切
+  const dailyItems = outfits
+    .filter((o) => !o.hidden && o.group !== 'summer')
+    .map((o) => ({
+      label: o.name + (o.frames.length > 1 ? `（${o.frames.length} 个姿势）` : ''),
+      type: 'radio',
+      checked: currentId === o.id,
+      click: () => applyOutfit(o.id)
+    }));
+  const summerItems = outfits
+    .filter((o) => o.group === 'summer')
+    .map((o) => ({
+      label: o.name,
+      type: 'radio',
+      checked: currentId === o.id,
+      click: () => applyOutfit(o.id)
+    }));
 
   const MOODS = [
     { key: 'happy', label: '开心' },
@@ -293,10 +609,38 @@ function showMenu() {
 
   const menu = Menu.buildFromTemplate([
     { label: '霏霏', enabled: false },
+    {
+      label:
+        config.mode === 'creator'
+          ? '当前模式：创造者（好感 ∞，全部解锁）'
+          : '当前模式：朋友（从 0 慢慢养）',
+      enabled: false
+    },
     { label: '跟霏霏说句话…（回车发送）', click: () => setChatOpen(true) },
+    ...(config.mode === 'creator'
+      ? [
+          {
+            label: '霏霏控制台（Ctrl+Shift+F）',
+            submenu: [
+              { label: '好感度已是满级 ∞', enabled: false },
+              { label: '测试一段语音', click: () => send('voice:test') },
+              { label: '重置朋友进度（不动我的档）', click: () => resetFriendProgress() },
+              { type: 'separator' },
+              { label: '切到朋友模式', click: () => applyMode('friend') },
+              { label: '打开配置文件夹', click: () => shell.showItemInFolder(CONFIG_FILE) },
+              { type: 'separator' },
+              { label: '清掉今日计数', click: () => send('bond:resetDay') }
+            ]
+          }
+        ]
+      : [{ label: '（朋友模式）想切回创造者：说「创造者模式 暗号」', enabled: false }]),
     { type: 'separator' },
     { label: '换装（右键点我，在菜单里挑）', enabled: false },
-    ...outfitItems,
+    ...dailyItems,
+    {
+      label: '夏日装扮',
+      submenu: summerItems.length ? summerItems : [{ label: '（素材还没放进来）', enabled: false }]
+    },
     { label: '换个姿势', click: () => send('frame:next') },
     { type: 'separator' },
     { label: '点她哪里 = 什么反应', enabled: false },
@@ -307,7 +651,17 @@ function showMenu() {
     { label: '唱首歌（抱吉他）', click: () => send('sing:play') },
     { label: '听会儿歌（坐垫 + 耳机）', click: () => send('listen:play') },
     { label: '跳个舞', click: () => send('dance:play') },
+    {
+      label: '投喂',
+      submenu: [
+        { label: '零食', click: () => send('feed', 'snack') },
+        { label: '奶茶', click: () => send('feed', 'milktea') }
+      ]
+    },
     { label: '晚安，睡啦', click: () => send('sleep:play') },
+    { label: '介绍下自己（双击她也行）', click: () => send('intro:play') },
+    { label: '看看好感度', click: () => send('bond:report') },
+    { label: '今天怎么样', click: () => send('report:day') },
     { label: '立正（喊"到！"）', click: () => send('chat:act', 'salute') },
     { label: '抱起书（好好学习）', click: () => send('chat:act', 'book') },
     { label: '摸摸头', click: () => send('chat:act', 'pat') },
@@ -349,9 +703,201 @@ function showMenu() {
         win.setAlwaysOnTop(pinned, 'screen-saver');
       }
     },
-    { label: '退出', click: () => app.quit() }
+    {
+      label: '下班 / 放学倒计时',
+      submenu: [
+        ...['16:30', '17:00', '17:30', '18:00', '18:30', '21:00'].map((t) => ({
+          label: t,
+          type: 'radio',
+          checked: countdownAt === t,
+          click: () => setCountdown(t)
+        })),
+        { type: 'separator' },
+        { label: '关掉倒计时', type: 'radio', checked: !countdownAt, click: () => setCountdown('') }
+      ]
+    },
+    {
+      label: '声音 / 安静模式',
+      submenu: [
+        {
+          label: '静音（只出气泡，不出声）',
+          type: 'checkbox',
+          checked: config.quiet === 'mute',
+          click: () => setQuietMode(config.quiet === 'mute' ? 'off' : 'mute')
+        },
+        {
+          label: '安静 1 小时',
+          type: 'radio',
+          checked: config.quiet === 'hour',
+          click: () => setQuietMode('hour')
+        },
+        {
+          label: '今天别主动说话',
+          type: 'radio',
+          checked: config.quiet === 'today',
+          click: () => setQuietMode('today')
+        },
+        {
+          label: '恢复正常',
+          type: 'radio',
+          checked: config.quiet === 'off',
+          click: () => setQuietMode('off')
+        },
+        { type: 'separator' },
+        ...[0, 0.25, 0.5, 0.75, 1].map((v) => ({
+          label: v === 0 ? '音量 0%' : '音量 ' + Math.round(v * 100) + '%',
+          type: 'radio',
+          checked: Math.abs(config.volume - v) < 0.01,
+          click: () => setVolume(v)
+        }))
+      ]
+    },
+    {
+      label: '透明度',
+      submenu: [1, 0.9, 0.8, 0.7].map((v) => ({
+        label: Math.round(v * 100) + '%',
+        type: 'radio',
+        checked: Math.abs(win.getOpacity() - v) < 0.02,
+        click: () => win.setOpacity(v)
+      }))
+    },
+    {
+      label: '锁定位置（拖不动）',
+      type: 'checkbox',
+      checked: locked,
+      click: (item) => {
+        locked = item.checked;
+        send('lock', locked);
+      }
+    },
+    {
+      label: '开机自启',
+      type: 'checkbox',
+      checked: (() => {
+        try {
+          return app.getLoginItemSettings().openAtLogin;
+        } catch (err) {
+          return false;
+        }
+      })(),
+      click: (item) => toggleAutostart(item.checked)
+    },
+    {
+      label: '低功耗模式（少动少动画）',
+      type: 'checkbox',
+      checked: lowPower,
+      click: (item) => {
+        lowPower = item.checked;
+        send('power', { low: lowPower });
+      }
+    },
+    {
+      label: '番茄钟 / 陪学',
+      submenu: [
+        { label: '25 分钟（抱书陪学）', click: () => send('tool', 'pomodoro25') },
+        { label: '45 分钟', click: () => send('tool', 'pomodoro45') },
+        { type: 'separator' },
+        { label: '结束番茄钟', click: () => send('tool', 'pomodoroStop') }
+      ]
+    },
+    {
+      label: '小玩意儿',
+      submenu: [
+        { label: '复读机', click: () => send('tool', 'replay') },
+        { label: '猜拳', click: () => send('tool', 'guess') },
+        { label: '今天吃啥', click: () => send('tool', 'food') },
+        { type: 'separator' },
+        { label: '听海浪（小声，可随时停）', click: () => send('tool', 'wave') },
+        { label: '停下海浪', click: () => send('tool', 'waveStop') }
+      ]
+    },
+    { type: 'separator' },
+    {
+      label: '老板键：静音 + 藏到托盘（Ctrl+Shift+H）',
+      click: () => toggleBoss()
+    },
+    { label: '关于 / 使用说明（v' + APP_VERSION + '）', click: () => showWelcome() },
+    { type: 'separator' },
+    { label: '退出', click: () => farewellAndQuit() }
   ]);
   menu.popup({ window: win });
+}
+
+let farewelling = false;
+let quitting = false;
+let locked = false;
+let lowPower = false;
+
+function logMain(msg) {
+  try {
+    fs.appendFileSync(path.join(__dirname, 'main.log'), new Date().toISOString() + ' ' + msg + '\n');
+  } catch (err) {
+    /* 忽略 */
+  }
+}
+
+function savePos() {  if (!win || win.isDestroyed()) return;
+  const [x, y] = win.getPosition();
+  config.position = { x, y };
+  saveConfig();
+}
+
+function clampToDisplay() {
+  if (!win || win.isDestroyed()) return;
+  const [x, y] = win.getPosition();
+  const disp = screen.getDisplayMatching({ x, y, width: WIN_W, height: WIN_H });
+  const a = disp.workArea;
+  const nx = Math.min(Math.max(x, a.x), a.x + a.width - WIN_W);
+  const ny = Math.min(Math.max(y, a.y), a.y + a.height - WIN_H);
+  if (nx !== x || ny !== y) win.setPosition(Math.round(nx), Math.round(ny));
+}
+
+// 真退出：存档 → 清托盘和快捷键 → 停定时器 → 关窗口
+function quitNow() {
+  logMain('quitNow, stack=' + new Error().stack.split('\n')[2]);
+  if (quitting) return;
+  quitting = true;
+  try {
+    savePos();
+    saveState();
+  } catch (err) {
+    /* 存档失败也照样退 */
+  }
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = null;
+  if (reminderTimer) clearInterval(reminderTimer);
+  reminderTimer = null;
+  try {
+    globalShortcut.unregisterAll();
+  } catch (err) {
+    /* 忽略 */
+  }
+  if (tray) {
+    try {
+      tray.destroy();
+    } catch (err) {
+      /* 忽略 */
+    }
+    tray = null;
+  }
+  if (welcomeWin && !welcomeWin.isDestroyed()) welcomeWin.destroy();
+  welcomeWin = null;
+  if (win && !win.isDestroyed()) win.destroy();
+  win = null;
+  app.quit();
+}
+
+function farewellAndQuit() {
+  if (farewelling) return;
+  farewelling = true;
+  logMain('farewellAndQuit, stack=' + new Error().stack.split('\n').slice(2, 4).join(' | '));
+  // 让她先道别、缩成小光点，渲染层喊 farewell:done 再真正退
+  send('farewell');
+  const fallback = setTimeout(() => quitNow(), 6000);
+  ipcMain.once('farewell:done', () => {
+    clearTimeout(fallback);
+    setTimeout(() => quitNow(), 200);
+  });
 }
 
 function scheduleReminder(minutes) {
@@ -389,6 +935,119 @@ ipcMain.on('hover', (_event, inside) => {
 ipcMain.on('menu', () => showMenu());
 
 ipcMain.on('chat:close', () => setChatOpen(false));
+
+ipcMain.on('bond:save', (_event, data) => {
+  if (!data || typeof data !== 'object') return;
+  savedBond = {
+    exp: Number(data.exp) || 0,
+    level: Number(data.level) || 1,
+    pats: Number(data.pats) || 0,
+    pokes: Number(data.pokes) || 0,
+    chats: Number(data.chats) || 0,
+    feeds: Number(data.feeds) || 0,
+    listens: Number(data.listens) || 0,
+    day: String(data.day || ''),
+    unlocked: Array.isArray(data.unlocked) ? data.unlocked.slice(0, 20) : []
+  };
+  saveState();
+});
+
+ipcMain.on('countdown:set', (_event, time) => setCountdown(time));
+
+// 创造者给朋友起叠词昵称（周 → 周周），顺手生成专属口令
+function setupFriend(surname) {
+  const s = String(surname || '').trim().slice(0, 1);
+  if (!s) return { ok: false, error: '要先告诉我姓氏呀' };
+  const nickname = s + s;
+  const code = s + s + '-' + String(Math.floor(1000 + Math.random() * 9000));
+  const d = new Date();
+  const today =
+    d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  config.friend.nickname = nickname;
+  config.friend.code = code;
+  config.friend.activatedAt = today;
+  config.friend.welcomed = false;
+  if (!config.friends.some((f) => f.nickname === nickname)) {
+    config.friends.push({ nickname, code, createdAt: config.friend.activatedAt });
+  }
+  saveConfig();
+  pushOutfits();
+  return { ok: true, nickname, code };
+}
+
+function bindFriend(code) {
+  const c = String(code || '').trim();
+  const hit =
+    (config.friend.code && c === config.friend.code) ||
+    config.friends.find((f) => f.code === c);
+  if (!hit) return { ok: false, error: '这个口令我认不出来' };
+  const nickname = (config.friend.nickname || (hit.nickname || '')).trim();
+  config.mode = 'friend';
+  config.friend.nickname = nickname;
+  config.friend.code = c;
+  config.friend.welcomed = true;
+  saveConfig();
+  applyMode('friend', { silent: true });
+  return { ok: true, nickname };
+}
+
+ipcMain.on('friend:setup', (event, payload) => {
+  const r = setupFriend(payload && payload.surname);
+  event.sender.send('friend:setupResult', r);
+});
+
+ipcMain.on('friend:bind', (event, payload) => {
+  const r = bindFriend(payload && payload.code);
+  event.sender.send('friend:bindResult', r);
+});
+
+ipcMain.on('farewell:done', () => {
+  /* 真正的清理在 farewellAndQuit 里挂的一次性监听里做 */
+});
+
+ipcMain.on('app:quit', () => farewellAndQuit());
+
+ipcMain.on('welcome:close', (_event, payload) => {
+  if (payload && payload.dontShow) {
+    config.welcomeHidden = true;
+    saveConfig();
+  }
+  if (welcomeWin && !welcomeWin.isDestroyed()) welcomeWin.close();
+  send('welcome:closed', {
+    mode: config.mode,
+    nickname: config.mode === 'friend' ? config.friend.nickname || '' : ''
+  });
+});
+
+ipcMain.on('mode:set', (_event, payload) => {
+  const data = payload || {};
+  if (data.mode === 'friend') {
+    applyMode('friend');
+    return;
+  }
+  if (data.mode === 'creator') {
+    const code = String(data.code || '').trim();
+    if (code && code === String(config.creator.code || 'feifei')) {
+      applyMode('creator');
+    } else {
+      send('mode:codeWrong');
+    }
+  }
+});
+
+ipcMain.on('friend:reset', () => resetFriendProgress());
+
+ipcMain.on('config:set', (_event, patch) => {
+  if (!patch || typeof patch !== 'object') return;
+  if (typeof patch.volume === 'number') config.volume = Math.max(0, Math.min(1, patch.volume));
+  if (typeof patch.rate === 'number') config.rate = Math.max(0.5, Math.min(2, patch.rate));
+  if (typeof patch.quiet === 'string') config.quiet = patch.quiet;
+  if (typeof patch.reminderMinutes === 'number') config.reminderMinutes = patch.reminderMinutes;
+  if (typeof patch.friendNickname === 'string') config.friend.nickname = patch.friendNickname;
+  saveConfig();
+  if (typeof patch.reminderMinutes === 'number') scheduleReminder(config.reminderMinutes);
+  pushOutfits();
+});
 
 ipcMain.on('outfit:save', (_event, id) => {
   if (typeof id === 'string' && outfits.some((o) => o.id === id)) {
@@ -446,17 +1105,44 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     ensureOutfitFile();
+    loadConfig();
     loadOutfits();
     loadMotions();
     const saved = loadState();
     currentId = outfits.some((o) => o.id === saved) ? saved : (outfits[0] && outfits[0].id);
     createWindow();
-    scheduleReminder(45);
+    buildTray();
+    try {
+      globalShortcut.register(BOSS_ACCEL, toggleBoss);
+      globalShortcut.register('CommandOrControl+Shift+F', () => showMenu());
+      globalShortcut.register('CommandOrControl+Shift+M', toggleMode);
+    } catch (err) {
+      /* 快捷键被别的软件占了就让菜单来 */
+    }
+    scheduleReminder(config.reminderMinutes || 45);
     tickTimer = setInterval(tick, 40);
+    maybeShowWelcome();
+
+    screen.on('display-removed', () => clampToDisplay());
+    screen.on('display-metrics-changed', () => clampToDisplay());
+  });
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
   });
 
   app.on('window-all-closed', () => {
-    if (tickTimer) clearInterval(tickTimer);
-    app.quit();
+    if (!quitting) {
+      // 窗口被关掉了但用户没喊退出：重建一个藏起来的窗口，进程继续留在托盘
+      logMain('window-all-closed -> 藏在托盘');
+      bossHidden = true;
+      bossMuted = true;
+      createWindow({ hidden: true });
+      if (tray) tray.setToolTip('霏霏正在托盘里休息（Ctrl+Shift+H 叫回来）');
+    }
   });
 }
