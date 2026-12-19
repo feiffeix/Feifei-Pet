@@ -1,13 +1,15 @@
-﻿# 霏霏桌宠 · 一键安装（不用手动下载、不用先装 Node）
+# 霏霏桌宠 · 一键安装（不用手动下载、不用先装 Node）
 #
-# 用法（在 PowerShell 里粘一条）：
+# 用法（在 PowerShell 里粘一条，国内推荐这条）：
+#   iwr https://aka.doubaocdn.com/s/quW25I1Qbi -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
+# 直连 GitHub 也能用：
 #   iwr https://raw.githubusercontent.com/feiffeix/Feifei-Pet/main/install-feifei.ps1 -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
 #
 # 它会做这几件事：
-#   1. 从 GitHub 下载霏霏的源码
+#   1. 从国内镜像下载霏霏的源码（失败再退回 GitHub）
 #   2. 电脑里没 Node 就自动搭一个便携版 Node
 #   3. npm install 装好 Electron（走国内镜像加速）
-#   4. 装到 D 盘（没 D 盘就装到 %LOCALAPPDATA%\霏霏桌宠）
+#   4. 装到 D 盘（没 D 盘依次试 E 盘、C:\霏霏桌宠、%LOCALAPPDATA%\霏霏桌宠）
 #   5. 桌面放「霏霏」图标，并设成开机自启
 #   6. 直接把她叫出来
 
@@ -45,6 +47,7 @@ Say "====================================="  "Magenta"
 if (-not $TargetRoot) {
   if (Test-Path "D:\")      { $TargetRoot = "D:\霏霏桌宠" }
   elseif (Test-Path "E:\")  { $TargetRoot = "E:\霏霏桌宠" }
+  elseif (Test-Path "C:\霏霏桌宠") { $TargetRoot = "C:\霏霏桌宠" }
   else                      { $TargetRoot = Join-Path $env:LOCALAPPDATA "霏霏桌宠" }
 }
 
@@ -74,7 +77,7 @@ if ($hasLocalSrc -and -not $ZipFile) {
   Step 1 "下载霏霏（大约 70 MB，慢的话等一会）"
 
   $urls = @(
-    "https://aka.doubaocdn.com/s/YBJJl6c0kA",
+    "https://aka.doubaocdn.com/s/YwEFUr8EZ6",
     "https://codeload.github.com/$REPO/zip/refs/heads/$BRANCH",
     "https://api.github.com/repos/$REPO/zipball/$BRANCH"
   )
