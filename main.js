@@ -20,9 +20,10 @@ const CONFIG_FILE = path.join(__dirname, 'config.json');
 
 const DEFAULT_CONFIG = {
   mode: 'creator',
-  creator: { code: 'feifei', alias: '创造者', welcomed: false },
+  creator: { code: '899034', alias: '创造者', welcomed: false },
   friend: { nickname: '', activatedAt: '', code: '', welcomed: false },
   welcomeHidden: false,
+  identityReady: false,
   reminderMinutes: 45,
   volume: 0.7,
   rate: 1,
@@ -504,7 +505,8 @@ function showWelcome() {
       mode: config.mode,
       nickname: config.mode === 'friend' ? config.friend.nickname || '' : '',
       version: APP_VERSION,
-      again: config.welcomeHidden ? '1' : '0'
+      again: config.welcomeHidden ? '1' : '0',
+      first: config.identityReady ? '0' : '1'
     }
   });
   welcomeWin.on('closed', () => {
@@ -513,11 +515,14 @@ function showWelcome() {
 }
 
 function maybeShowWelcome() {
-  if (config.welcomeHidden) return;
+  const needIdentity = !config.identityReady;
+  if (config.welcomeHidden && !needIdentity) return;
   const slot = config.mode === 'friend' ? config.friend : config.creator;
-  if (slot.welcomed) return;
-  slot.welcomed = true;
-  saveConfig();
+  if (!needIdentity) {
+    if (slot.welcomed) return;
+    slot.welcomed = true;
+    saveConfig();
+  }
   setTimeout(() => {
     if (!farewelling) showWelcome();
   }, 1500);
@@ -977,10 +982,19 @@ function setupFriend(surname) {
 
 function bindFriend(code) {
   const c = String(code || '').trim();
-  const hit =
-    (config.friend.code && c === config.friend.code) ||
-    config.friends.find((f) => f.code === c);
-  if (!hit) return { ok: false, error: '这个口令我认不出来' };
+  let hit =
+    (config.friend.code && c === config.friend.code
+      ? { nickname: config.friend.nickname || '', code: c }
+      : null) ||
+    (config.friends || []).find((f) => f && f.code === c);
+  if (!hit) {
+    // 新朋友第一次输入「昵称-四位数字」，就地建档
+    const m = c.match(/^([\u4e00-\u9fa5]{1,6})-(\d{4})$/);
+    if (!m) return { ok: false, error: '这个口令我认不出来' };
+    hit = { nickname: m[1], code: c, createdAt: new Date().toISOString().slice(0, 10) };
+    config.friends = Array.isArray(config.friends) ? config.friends : [];
+    if (!config.friends.some((f) => f && f.code === c)) config.friends.push(hit);
+  }
   const nickname = (config.friend.nickname || (hit.nickname || '')).trim();
   config.mode = 'friend';
   config.friend.nickname = nickname;
@@ -1006,6 +1020,30 @@ ipcMain.on('farewell:done', () => {
 });
 
 ipcMain.on('app:quit', () => farewellAndQuit());
+
+ipcMain.handle('welcome:choose', (_event, payload) => {
+  const data = payload || {};
+  const kind = data.kind === 'friend' ? 'friend' : 'creator';
+  const code = String(data.code || '').trim();
+  if (!code) return { ok: false, error: '口令不能是空的' };
+
+  if (kind === 'creator') {
+    if (code !== String(config.creator.code || '')) {
+      return { ok: false, error: '创造者口令不对，再想想' };
+    }
+    config.identityReady = true;
+    config.creator.welcomed = true;
+    applyMode('creator');
+    saveConfig();
+    return { ok: true, mode: 'creator', label: config.creator.alias || '创造者' };
+  }
+
+  config.identityReady = true;
+  const r = bindFriend(code);
+  if (!r || !r.ok) return { ok: false, error: (r && r.error) || '绑定失败' };
+  saveConfig();
+  return { ok: true, mode: 'friend', label: r.nickname || '朋友' };
+});
 
 ipcMain.on('welcome:close', (_event, payload) => {
   if (payload && payload.dontShow) {
