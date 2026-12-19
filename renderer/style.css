@@ -1,0 +1,748 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+#pet {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+#pet:active {
+  cursor: grabbing;
+}
+
+/* 台词气泡：一团云贴在头顶上方，bottom 由 JS 按人物实际头顶实时算 */
+.bubble {
+  --bubble-bottom: 262px;
+  position: absolute;
+  left: 50%;
+  bottom: var(--bubble-bottom);
+  transform: translateX(-50%) translateY(8px) scale(0.9);
+  max-width: 186px;
+  padding: 7px 13px;
+  box-sizing: border-box;
+  background: #fff;
+  color: #27313d;
+  font: 600 12.5px/1.45 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  text-align: center;
+  border: none;
+  border-radius: 20px;
+  filter: drop-shadow(0 4px 10px rgba(20, 30, 45, 0.2));
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* 云朵的两团鼓包 */
+.bubble::before,
+.bubble::after {
+  content: "";
+  position: absolute;
+  background: #fff;
+  border-radius: 50%;
+  z-index: -1;
+}
+
+.bubble::before {
+  width: 30px;
+  height: 30px;
+  left: 6px;
+  top: -13px;
+}
+
+.bubble::after {
+  width: 20px;
+  height: 20px;
+  right: 12px;
+  top: -11px;
+}
+
+.bubble.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+/*
+ * 形象帧：所有衣服帧和表情帧都是 620x1100 同画布、人物高约 1098、脚底贴底。
+ * 这里统一显示高度 240px，宽度按比例自动算，脚底统一贴 bottom，
+ * 所以换衣服、换姿势、换表情都不会忽大忽小、上下乱跳。
+ */
+.pet-img {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  display: none;
+  height: 240px;
+  width: auto;
+  max-width: 96%;
+  opacity: 0;
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  transition: opacity 0.2s ease;
+  animation: pet-idle 4.2s ease-in-out infinite;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  image-rendering: auto;
+  z-index: 5;
+}
+
+.pet-img.mounted {
+  display: block;
+}
+
+.pet-img.show {
+  opacity: 1;
+}
+
+.pet-img.dragging {
+  animation: none;
+  transform: translateX(-50%) translateY(-10px) rotate(-5deg);
+}
+
+/* 换装落地时的 Q 弹 */
+.pet-img.pop {
+  animation: pet-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pet-breathe {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0);
+  }
+  50% {
+    transform: translateX(-50%) translateY(-3px);
+  }
+}
+
+/* 站着的时候一直在动：呼吸 + 左右晃，不让它像张图片 */
+@keyframes pet-idle {
+  0% {
+    transform: translateX(-50%) translateY(0) rotate(0deg);
+  }
+  16% {
+    transform: translateX(-50%) translateY(-5px) rotate(2.2deg);
+  }
+  34% {
+    transform: translateX(-50%) translateY(-1px) rotate(0.3deg);
+  }
+  52% {
+    transform: translateX(-50%) translateY(-4.5px) rotate(-2.2deg);
+  }
+  70% {
+    transform: translateX(-50%) translateY(0) rotate(-0.4deg);
+  }
+  86% {
+    transform: translateX(-50%) translateY(-3px) rotate(1.3deg);
+  }
+  100% {
+    transform: translateX(-50%) translateY(0) rotate(0deg);
+  }
+}
+
+/* 隔几秒自己动一下：踮脚 / 小跳 / 扭一扭 */
+.pet-img.tap {
+  animation: pet-tap 0.58s ease-in-out;
+}
+
+@keyframes pet-tap {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) scale(1, 1);
+  }
+  38% {
+    transform: translateX(-50%) translateY(-7px) scale(0.985, 1.015);
+  }
+  70% {
+    transform: translateX(-50%) translateY(0) scale(1.015, 0.985);
+  }
+}
+
+/* 原地小跳 */
+.pet-img.hop {
+  animation: pet-hop 0.74s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+@keyframes pet-hop {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) scale(1, 1);
+  }
+  22% {
+    transform: translateX(-50%) translateY(0) scale(1.035, 0.965);
+  }
+  54% {
+    transform: translateX(-50%) translateY(-11px) scale(0.985, 1.02);
+  }
+  80% {
+    transform: translateX(-50%) translateY(0) scale(1.02, 0.98);
+  }
+}
+
+/* 左右扭一下 */
+.pet-img.wob {
+  animation: pet-wob 0.95s ease-in-out;
+}
+
+@keyframes pet-wob {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) rotate(0deg);
+  }
+  20% {
+    transform: translateX(-50%) translateY(-1px) rotate(-4.5deg);
+  }
+  50% {
+    transform: translateX(-50%) translateY(-2.5px) rotate(4.5deg);
+  }
+  76% {
+    transform: translateX(-50%) translateY(-1px) rotate(-2.5deg);
+  }
+}
+
+@keyframes pet-pop {
+  0% {
+    transform: translateX(-50%) scale(1);
+  }
+  38% {
+    transform: translateX(-50%) scale(1.07, 0.93);
+  }
+  68% {
+    transform: translateX(-50%) scale(0.975, 1.025);
+  }
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+/* 姿态层：换装时的捂脸害羞、以及点出来的表情，压在衣服上面 */
+.pose-img {
+  z-index: 8;
+  animation: none;
+}
+
+/* 姿态单独出镜时，把底下的衣服层收起来，避免两套形象叠在一起穿帮 */
+body.pose-solo #imgA,
+body.pose-solo #imgB {
+  opacity: 0;
+}
+
+/* 唱歌的时候她自己左右摇 */
+.pose-img.singing {
+  animation: pet-sing 1.5s ease-in-out infinite;
+}
+
+@keyframes pet-sing {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-2.2deg) translateY(0);
+  }
+  50% {
+    transform: translateX(-50%) rotate(2.2deg) translateY(-3px);
+  }
+}
+
+/* 唱歌时嘴边往上飘的音符 */
+.notes {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 14;
+}
+
+.note {
+  position: absolute;
+  bottom: 164px;
+  color: #ff8fb1;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.95);
+  opacity: 0;
+  animation: note-rise 1.6s ease-out forwards;
+}
+
+@keyframes note-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.6);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 0px), -74px) scale(0.9);
+  }
+}
+
+/* 睡觉时轻轻起伏 */
+.pose-img.sleeping {
+  animation: pet-sleep 4.6s ease-in-out infinite;
+}
+
+@keyframes pet-sleep {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-1.4deg) translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateX(-50%) rotate(-0.6deg) translateY(-2px) scale(1, 1.012);
+  }
+}
+
+/* 睡觉时头顶飘的 Z */
+.dream {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.dream .z {
+  position: absolute;
+  bottom: 248px;
+  color: #9fc8ff;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.95);
+  opacity: 0;
+  animation: z-rise 2.6s ease-out forwards;
+}
+
+@keyframes z-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px) scale(0.6);
+  }
+  25% {
+    opacity: 0.95;
+    transform: translate(0, -4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 6px), -46px) scale(1.05);
+  }
+}
+
+/* 换装的星星闪光 */
+.fx {
+  position: absolute;
+  left: 50%;
+  bottom: 140px;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.fx .star {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 15px;
+  line-height: 1;
+  color: #ffd76a;
+  opacity: 0;
+  text-shadow: 0 0 7px rgba(255, 206, 92, 0.85);
+  animation: star-fly 0.7s ease-out forwards;
+}
+
+@keyframes star-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.05) rotate(12deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.85) rotate(45deg);
+  }
+}
+
+/* 表情动效：都保留 translateX(-50%) 的居中，脚底作缩放原点 */
+.pos-bounce {
+  animation: pose-bounce 0.62s ease-in-out 2;
+}
+
+.pos-sway {
+  animation: pose-sway 0.8s ease-in-out 2;
+}
+
+.pos-shake {
+  animation: pose-shake 0.28s ease-in-out 5;
+}
+
+.pos-tremble {
+  animation: pose-tremble 0.16s linear 9;
+}
+
+.pos-wiggle {
+  animation: pose-wiggle 0.72s ease-in-out 2;
+}
+
+@keyframes pose-bounce {
+  0% {
+    transform: translateX(-50%) translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateX(-50%) translateY(-14px) scale(0.97, 1.03);
+  }
+  55% {
+    transform: translateX(-50%) translateY(0) scale(1.03, 0.97);
+  }
+  74% {
+    transform: translateX(-50%) translateY(-7px) scale(0.99, 1.01);
+  }
+  100% {
+    transform: translateX(-50%) translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pose-sway {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(0deg);
+  }
+  25% {
+    transform: translateX(-50%) rotate(-3.2deg);
+  }
+  75% {
+    transform: translateX(-50%) rotate(3.2deg);
+  }
+}
+
+@keyframes pose-shake {
+  0%,
+  100% {
+    transform: translateX(-50%) translateX(0);
+  }
+  25% {
+    transform: translateX(-50%) translateX(-3px);
+  }
+  75% {
+    transform: translateX(-50%) translateX(3px);
+  }
+}
+
+@keyframes pose-tremble {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0);
+  }
+  50% {
+    transform: translateX(-50%) translateY(-1.5px);
+  }
+}
+
+@keyframes pose-wiggle {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(0deg) translateY(0);
+  }
+  30% {
+    transform: translateX(-50%) rotate(-4deg) translateY(-4px);
+  }
+  70% {
+    transform: translateX(-50%) rotate(4deg) translateY(-2px);
+  }
+}
+
+/* ---------- 拖拽：被拎起来，四肢垂着轻轻挣扎 ---------- */
+.pet-img.pet-drag {
+  animation: pet-struggle 1.6s ease-in-out infinite;
+  transform-origin: 50% 8%;
+  transition: opacity 0.12s ease;
+}
+
+@keyframes pet-struggle {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-3deg);
+  }
+  25% {
+    transform: translateX(-50%) rotate(2.6deg) translateY(2px);
+  }
+  50% {
+    transform: translateX(-50%) rotate(-2.2deg) translateY(-1px);
+  }
+  75% {
+    transform: translateX(-50%) rotate(3deg) translateY(2px);
+  }
+}
+
+/* ---------- 眨眼 / 打哈欠 / 发呆：瞬时切换，不要淡入淡出 ---------- */
+.pet-img.snap {
+  transition: none !important;
+}
+
+.pet-img.yawning {
+  animation: pet-yawn 1.8s ease-in-out;
+}
+
+@keyframes pet-yawn {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1, 1);
+  }
+  40% {
+    transform: translateX(-50%) scale(0.985, 1.02) translateY(-2px);
+  }
+  70% {
+    transform: translateX(-50%) scale(1.01, 0.99);
+  }
+}
+
+.pet-img.dazing {
+  animation: pet-daze 2.6s ease-in-out;
+}
+
+@keyframes pet-daze {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(0deg);
+  }
+  50% {
+    transform: translateX(-50%) rotate(-1.6deg) translateY(-1px);
+  }
+}
+
+/* ---------- 听歌：坐在垫子上，跟着节奏摇脑袋 ---------- */
+.cushion-img {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 196px;
+  height: auto;
+  transform: translateX(-50%) scale(0.86);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+  z-index: 4;
+  display: none;
+}
+
+body.listening .cushion-img {
+  display: block;
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+
+/* 坐姿图比站姿矮，往下压一点让人真的坐进垫子里 */
+body.listening .pose-img {
+  height: 214px;
+  bottom: 76px;
+}
+
+.pet-img.listening {
+  animation: pet-listen 2.4s ease-in-out infinite;
+  transform-origin: 50% 96%;
+}
+
+@keyframes pet-listen {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-2.6deg) translateY(0);
+  }
+  25% {
+    transform: translateX(-50%) rotate(-0.6deg) translateY(-2px);
+  }
+  50% {
+    transform: translateX(-50%) rotate(2.6deg) translateY(0);
+  }
+  75% {
+    transform: translateX(-50%) rotate(0.6deg) translateY(-2px);
+  }
+}
+
+/* ---------- 跳舞：左右蹦 + 转半步 ---------- */
+.pet-img.dancing {
+  animation: pet-dance 1.05s ease-in-out infinite;
+}
+
+@keyframes pet-dance {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-5deg) translateY(0) scale(1, 1);
+  }
+  20% {
+    transform: translateX(-50%) rotate(0deg) translateY(-9px) scale(0.99, 1.02);
+  }
+  40% {
+    transform: translateX(-50%) rotate(5deg) translateY(0) scale(1, 1);
+  }
+  60% {
+    transform: translateX(-50%) rotate(0deg) translateY(-6px) scale(1.01, 0.99);
+  }
+  80% {
+    transform: translateX(-50%) rotate(-4deg) translateY(0) scale(1, 1);
+  }
+}
+
+/* 生闷气时身体往一边撑、偶尔抖一下 */
+.pet-img.pouting {
+  animation: pet-pout 3.4s ease-in-out infinite;
+}
+
+@keyframes pet-pout {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(2deg) translateY(0);
+  }
+  46% {
+    transform: translateX(-50%) rotate(2deg) translateY(0);
+  }
+  50% {
+    transform: translateX(-50%) rotate(2.8deg) translateY(-2px);
+  }
+  54% {
+    transform: translateX(-50%) rotate(2deg) translateY(0);
+  }
+  88% {
+    transform: translateX(-50%) rotate(2.4deg) translateY(-1px);
+  }
+}
+
+/* ---------- 跟霏霏说话的小输入条（右键菜单打开，回车提交） ---------- */
+.chatbar {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  top: 6px;
+  height: 26px;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  z-index: 40;
+}
+
+body.chat-open .chatbar {
+  display: flex;
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid rgba(126, 174, 226, 0.75);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #27313d;
+  font: 500 12px/1 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  outline: none;
+  box-shadow: 0 2px 8px rgba(20, 30, 45, 0.16);
+}
+
+.chat-input::placeholder {
+  color: #9aa7b5;
+  font-size: 11.5px;
+}
+
+.chat-send {
+  flex: 0 0 30px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 13px;
+  background: #7fb3ea;
+  color: #fff;
+  font: 600 11.5px/1 "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(20, 30, 45, 0.16);
+}
+
+.chat-send:active {
+  transform: scale(0.94);
+}
+
+/* 立正 / 抱书 / 摸头：动作幅度比表情小，像真的在做动作 */
+.pet-img.standing {
+  animation: pet-salute 1.5s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+@keyframes pet-salute {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) scale(1, 1);
+  }
+  22% {
+    transform: translateX(-50%) translateY(-9px) scale(0.99, 1.02);
+  }
+  42% {
+    transform: translateX(-50%) translateY(0) scale(1.02, 0.98);
+  }
+  56% {
+    transform: translateX(-50%) translateY(-4px) scale(1, 1);
+  }
+}
+
+.pet-img.holding {
+  animation: pet-hold 2.4s ease-in-out infinite;
+}
+
+@keyframes pet-hold {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateX(-50%) translateY(-3px) rotate(1.2deg);
+  }
+}
+
+.pet-img.patting {
+  animation: pet-pat 1.7s ease-in-out 2;
+  transform-origin: 50% 100%;
+}
+
+@keyframes pet-pat {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(0deg) translateY(0);
+  }
+  30% {
+    transform: translateX(-50%) rotate(-2.4deg) translateY(-4px);
+  }
+  60% {
+    transform: translateX(-50%) rotate(1.2deg) translateY(0);
+  }
+}
+
+/* 忧郁时轻轻晃，像在叹气 */
+.pet-img.sighing {
+  animation: pet-sigh 4.8s ease-in-out infinite;
+}
+
+@keyframes pet-sigh {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-0.8deg) translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateX(-50%) rotate(-0.4deg) translateY(1px) scale(0.995, 0.998);
+  }
+}

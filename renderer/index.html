@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>霏霏</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="chatbar" class="chatbar">
+      <input id="chatInput" class="chat-input" type="text" maxlength="40" placeholder="跟霏霏说句话…" />
+      <button id="chatSend" class="chat-send" type="button">说</button>
+    </div>
+    <div id="bubble" class="bubble"><span id="bubble-text"></span></div>
+    <div id="fx" class="fx"></div>
+    <div id="notes" class="notes"></div>
+    <div id="dream" class="dream"></div>
+    <img id="imgCushion" class="cushion-img" alt="" draggable="false" />
+    <canvas id="pet" width="200" height="300"></canvas>
+    <img id="imgA" class="pet-img" alt="" draggable="false" />
+    <img id="imgB" class="pet-img" alt="" draggable="false" />
+    <img id="imgPose" class="pet-img pose-img" alt="" draggable="false" />
+    <audio id="singAudio" src="../assets/audio/song.m4a" preload="auto"></audio>
+    <audio id="danceAudio" src="../assets/audio/dance/dance-bgm.m4a" preload="auto" loop></audio>
+    <script src="pet.js"></script>
+  </body>
+</html>

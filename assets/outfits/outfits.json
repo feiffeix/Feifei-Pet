@@ -1,0 +1,31 @@
+{
+  "autoActionSeconds": 14,
+  "outfits": [
+    {
+      "id": "bunny",
+      "name": "兔耳棉服",
+      "frames": ["bunny/1.webp"]
+    },
+    {
+      "id": "lolita",
+      "name": "猫耳洛丽塔",
+      "frames": [
+        "lolita/1.webp",
+        "lolita/2.webp",
+        "lolita/3.webp",
+        "lolita/4.webp",
+        "lolita/5.webp"
+      ]
+    },
+    {
+      "id": "down",
+      "name": "白羽绒牛仔",
+      "frames": ["down/1.webp", "down/2.webp"]
+    },
+    {
+      "id": "knit",
+      "name": "藏蓝毛衣",
+      "frames": ["knit/1.webp", "knit/2.webp"]
+    }
+  ]
+}

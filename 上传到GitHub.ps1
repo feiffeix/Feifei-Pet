@@ -51,17 +51,38 @@ try {
   Write-Host "建好了。"
 }
 
-# 2. 收集要传的文件
-$skipDirs = @("node_modules", "raw5", "raw6", "raw7", "raw7a", "raw7b", "cut5", "cut6", "cut7", "shots", ".git", "cut")
+# 2. 收集要传的文件（白名单：只传程序真正用到的，中间素材一律不传）
+$rootFiles = @(
+  "main.js", "preload.js", "package.json", "package-lock.json", "README.md", ".gitignore",
+  "安装霏霏.ps1", "打包分发包.ps1", "启动霏霏.bat", "上传到GitHub.ps1"
+)
+$allowPrefix = @(
+  "renderer\",
+  "assets\audio\sfx\",
+  "assets\audio\songs\",
+  "assets\audio\dance\",
+  "assets\motions\norm\",
+  "assets\motions\norm2\",
+  "assets\outfits\bunny\",
+  "assets\outfits\lolita\",
+  "assets\outfits\down\",
+  "assets\outfits\knit\"
+)
+$allowExact = @(
+  "assets\audio\song.m4a",
+  "assets\audio\sing.wav",
+  "assets\motions\motions.json",
+  "assets\outfits\outfits.json",
+  "assets\ui\feifei.ico",
+  "assets\ui\feifei-256.png"
+)
+
 $files = Get-ChildItem $root -Recurse -File | Where-Object {
   $rel = $_.FullName.Substring($root.Length + 1)
-  $parts = $rel -split '\\'
-  if ($_.Name -like "temp-*") { return $false }
-  if ($_.Name -eq "pet-state.json") { return $false }
-  if ($_.Extension -eq ".zip") { return $false }
-  if ($_.Extension -eq ".log") { return $false }
-  foreach ($d in $skipDirs) { if ($parts -contains $d) { return $false } }
-  return $true
+  if ($rootFiles -contains $rel) { return $true }
+  if ($allowExact -contains $rel) { return $true }
+  foreach ($pre in $allowPrefix) { if ($rel.StartsWith($pre)) { return $true } }
+  return $false
 }
 Write-Host ("要传 " + $files.Count + " 个文件，共 " + ("{0:N1}" -f (($files | Measure-Object Length -Sum).Sum / 1MB)) + " MB")
 
