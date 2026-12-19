@@ -1,0 +1,14 @@
+{
+  "name": "feifei-pet",
+  "productName": "霏霏",
+  "version": "1.0.0",
+  "description": "霏霏：一个会换衣服、会撒娇、会听歌、会跳舞、听得懂话的桌面小人",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}
