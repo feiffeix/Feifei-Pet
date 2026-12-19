@@ -98,7 +98,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-feifei.ps1 -Target
 
 GitHub 打不开的时候，让朋友改用这一句，走国内地址：
 
-> 帮我装一个桌宠：把 https://aka.doubaocdn.com/s/9YbHDPXBHS 存成“霏霏安装.ps1”，用 PowerShell 运行，装到 D 盘，再建个桌面快捷方式。
+> 帮我装一个桌宠：把 https://aka.doubaocdn.com/s/bagy2iKz8Q 存成“霏霏安装.ps1”，用 PowerShell 运行，装到 D 盘，再建个桌面快捷方式。
 
 也可以把整个文件夹（或 `打源码压缩包.ps1` 生成的 zip）直接发过去，解压后双击 `一键安装.bat`。
 

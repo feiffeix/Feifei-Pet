@@ -77,7 +77,7 @@ if ($hasLocalSrc -and -not $ZipFile) {
   Step 1 "下载霏霏（大约 70 MB，慢的话等一会）"
 
   $urls = @(
-    "https://aka.doubaocdn.com/s/jie2HVTpKb",
+    "https://aka.doubaocdn.com/s/VOr6KSj1CV",
     "https://codeload.github.com/$REPO/zip/refs/heads/$BRANCH",
     "https://api.github.com/repos/$REPO/zipball/$BRANCH"
   )
