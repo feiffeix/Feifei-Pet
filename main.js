@@ -20,7 +20,7 @@ const CONFIG_FILE = path.join(__dirname, 'config.json');
 
 const DEFAULT_CONFIG = {
   mode: 'creator',
-  creator: { code: '899034', alias: '创造者', welcomed: false },
+  creator: { code: '17202721', alias: '创造者', welcomed: false },
   friend: { nickname: '', activatedAt: '', code: '', welcomed: false },
   welcomeHidden: false,
   identityReady: false,
