@@ -1,7 +1,7 @@
 # 霏霏桌宠 · 一键安装（不用手动下载、不用先装 Node）
 #
 # 用法（在 PowerShell 里粘一条，国内推荐这条）：
-#   iwr https://aka.doubaocdn.com/s/quW25I1Qbi -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
+#   iwr https://aka.doubaocdn.com/s/JUpD2NCmMp -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
 # 直连 GitHub 也能用：
 #   iwr https://raw.githubusercontent.com/feiffeix/Feifei-Pet/main/install-feifei.ps1 -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
 #
