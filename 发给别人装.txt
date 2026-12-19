@@ -1,0 +1,37 @@
+把下面这一整段，复制发给豆包，它就会把霏霏装到你的电脑上
+============================================================
+
+帮我装「霏霏桌宠」，照这个做：
+
+1. 下载 https://aka.doubaocdn.com/s/gMUKCRcPT5  到 %TEMP%\feifei.zip（约 70MB）
+2. 解压到 %TEMP%\feifei
+3. 用 PowerShell 运行 %TEMP%\feifei\Feifei-Pet-main\install-feifei.ps1
+   它会自己装到 D 盘（没有 D 盘就装到 %LOCALAPPDATA%\霏霏桌宠），
+   顺便建桌面图标、设开机自启，最后把她叫出来。
+
+不用先装 Node，也不用管别的，全自动。大概 3 到 5 分钟。
+
+
+如果你自己会开 PowerShell，也可以只做这一步（不用找豆包）
+============================================================
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=$env:TEMP; iwr https://aka.doubaocdn.com/s/gMUKCRcPT5 -OutFile $d\feifei.zip; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory(\"$d\feifei.zip\", \"$d\feifei\"); & \"$d\feifei\Feifei-Pet-main\install-feifei.ps1\""
+
+
+装完怎么玩
+==========
+
+- 桌面上多一个「霏霏」图标，双击就叫她出来，她会站在屏幕右下角
+- 右键她：换衣服（四套）、听歌、跳舞、跟她说说话、睡觉、退出
+- 聊天框里试这几句：
+    霏霏            → 立正喊「到！」
+    还不学习吗      → 抱起书「好好学习考附中呀！ovo」
+    我想你了        → 「霏霏也想你了」
+    好累啊          → 「辛苦啦，摸摸头」+ 摸头
+- 鼠标按住她能拖走，拎着后衣领会晃
+- 长时间不理她，会撒娇，再不理就生闷气，三分钟后自己恢复
+
+不喜欢了怎么卸
+==============
+
+进安装目录，双击「卸载霏霏.bat」，桌面图标、开机自启、程序目录一起清掉。
