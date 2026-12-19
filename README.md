@@ -41,20 +41,42 @@ npm start
 
 仓库地址：<https://github.com/feiffeix/Feifei-Pet>
 
-**方式一：拿到分发包（最省事）**
+### 最省事：把这句话发给豆包
+
+复制下面这一句，发给豆包就行，别的都不用管：
+
+```
+帮我装 github 上 feiffeix/Feifei-Pet 这个桌宠，装到 D 盘，再建个桌面快捷方式
+```
+
+它会自己下载仓库、装好运行环境、放到 D 盘（没有 D 盘就放 `%LOCALAPPDATA%\霏霏桌宠`）、桌面放「霏霏」图标、设开机自启，最后直接把她叫出来。对方电脑上不用先装 Node，脚本会自己配一个便携版。
+
+装的过程中真正干活的是仓库里的 `install-feifei.ps1`。要是豆包没自己找到它，就补一句「跑仓库里的 install-feifei.ps1」。
+
+想改细节，加参数就行：`-TargetRoot "D:\别的目录"` 换位置，`-NoAutoStart` 不要开机自启，`-NoLaunch` 装完先别启动。
+
+### 不想找豆包：自己一条命令
+
+```powershell
+iwr https://raw.githubusercontent.com/feiffeix/Feifei-Pet/main/install-feifei.ps1 -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
+```
+
+### 方式一：拿到分发包
 
 1. 把整个文件夹（含 `node_modules`）压缩后发给对方。
 2. 对方解压，右键 `安装霏霏.ps1` → 用 PowerShell 运行。
 3. 脚本会挑 D 盘装（没有 D 盘就装到 `%LOCALAPPDATA%\霏霏桌宠`），顺便在桌面和开机启动里放一个「霏霏」快捷方式，图标是她的头像。
 4. 之后双击桌面图标就能叫她出来。
 
-**方式二：从仓库拿源码**
+### 方式二：从仓库拿源码
 
 1. 装好 Node.js 18 以上。
 2. 下载仓库，在目录里执行 `npm install`（第一次会拉 Electron，约 300MB）。
 3. 再运行 `安装霏霏.ps1`，或者直接双击 `启动霏霏.bat`。
 
 想自己做分发包，运行 `打包分发包.ps1`，会生成 `霏霏桌宠-分发包.zip`（已剔掉中间素材）。
+
+装完想反悔，运行安装目录里的 `卸载霏霏.bat`，会把桌面图标、开机自启和程序目录一起清掉。
 
 ## 活人感：她不会傻站着
 
