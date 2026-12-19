@@ -1,0 +1,23 @@
+# 运行时状态
+pet-state.json
+
+# 依赖
+node_modules/
+
+# 打包产物
+*.zip
+
+# 中间素材（抠图前、抠图后、截图、临时脚本）
+assets/motions/raw*/
+assets/motions/cut*/
+assets/ui/cut/
+assets/ui/icon-raw.png
+assets/ui/src-copy.png
+shots/
+temp-*.js
+temp-*.ps1
+temp-*.html
+
+# 系统
+Thumbs.db
+.DS_Store
