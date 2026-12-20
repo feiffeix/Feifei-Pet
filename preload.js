@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld('petAPI', {
   onLock: (cb) => ipcRenderer.on('lock', (_e, locked) => cb(locked)),
   onPower: (cb) => ipcRenderer.on('power', (_e, data) => cb(data)),
   onTool: (cb) => ipcRenderer.on('tool', (_e, name) => cb(name)),
+  onFling: (cb) => ipcRenderer.on('fling', (_e, data) => cb(data)),
+  onToy: (cb) => ipcRenderer.on('toy', (_e, data) => cb(data)),
   setMode: (data) => ipcRenderer.send('mode:set', data),
   resetFriend: () => ipcRenderer.send('friend:reset'),
   setConfig: (patch) => ipcRenderer.send('config:set', patch),

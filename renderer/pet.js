@@ -762,7 +762,7 @@ let fxTimer = null;
 function fxShow(type, ms) {
   if (!fxNode || paused || nightOn || document.body.classList.contains('hiding')) return;
   if (document.body.classList.contains('low-power')) return;
-  const glyph = { heart: '♥', shy: '♥', anger: '💢', tears: '💧', sweat: '💧', zzz: 'Z z' }[type] || '♥';
+  const glyph = { heart: '♥', shy: '♥', anger: '💢', tears: '💧', sweat: '💧', zzz: 'Z z', dizzy: '✨💫' }[type] || '♥';
   fxNode.textContent = glyph;
   fxNode.className = 'fx2 show fx-' + type;
   clearTimeout(fxTimer);
@@ -1611,6 +1611,7 @@ const CRY_LINES = ['你欺负我……', '我要哭了', '呜呜呜'];
 function reactTo(zone) {
   touch();
   resetDayIfNeeded();
+  if (guessZone(zone)) return;
 
   if (zone === 'head') {
     bond.pats += 1;
@@ -2187,6 +2188,10 @@ if (chatSendEl) {
 let pointerDown = null;
 let lastInside = null;
 let draggingPose = false;
+let lastMove = null;
+let moveSamples = [];
+let pointerFling = false;
+let flingActive = false;
 
 function insideZone(x, y) {
   if (imageMode) {
@@ -2243,6 +2248,8 @@ window.addEventListener('pointerdown', (e) => {
     return;
   }
   touch();
+  moveSamples.length = 0;
+  lastMove = null;
   pointerDown = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
   state.dragging = true;
   state.hop = 0;
@@ -2261,6 +2268,9 @@ window.addEventListener('pointerdown', (e) => {
 
 window.addEventListener('pointermove', (e) => {
   if (pointerDown) {
+    lastMove = { x: e.clientX, y: e.clientY, t: performance.now() };
+    moveSamples.push(lastMove);
+    while (moveSamples.length > 8) moveSamples.shift();
     const dist = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y);
     if (dist > 4 && !pointerDown.moved) {
       pointerDown.moved = true;
@@ -2276,6 +2286,26 @@ function endPointer(e, cancelled) {
   const quick = !pointerDown.moved && performance.now() - pointerDown.t < 350;
   pointerDown = null;
 
+  // 松手前甩得够快，就交给主进程做抛飞，先别收掉"被拎起来"的姿势
+  let releaseSpeed = 0;
+  if (moveSamples.length >= 2) {
+    const a = moveSamples[0];
+    const b = moveSamples[moveSamples.length - 1];
+    const dt = b.t - a.t;
+    if (dt > 0) releaseSpeed = (Math.hypot(b.x - a.x, b.y - a.y) / dt) * 1000;
+  }
+  moveSamples.length = 0;
+  pointerFling = !quick && releaseSpeed > 820;
+  if (pointerFling) {
+    // 万一主进程那边没判定成抛飞，400 毫秒后自己收场，别一直拎着
+    setTimeout(() => {
+      if (pointerFling && !flingActive) {
+        pointerFling = false;
+        if (draggingPose) endDragPose();
+      }
+    }, 400);
+  }
+
   state.dragging = false;
   state.hop = 0;
   state.hopVel = 34;
@@ -2286,7 +2316,7 @@ function endPointer(e, cancelled) {
     layerB.classList.remove('dragging');
   }
 
-  if (draggingPose) endDragPose();
+  if (draggingPose && !pointerFling) endDragPose();
 
   if (quick && !cancelled) {
     if (nightOn) {
@@ -2501,6 +2531,57 @@ if (window.petAPI) {
     });
 
   if (window.petAPI.onTool) window.petAPI.onTool((name) => runTool(name));
+
+  // 甩飞：飞、撞、落地晕
+  if (window.petAPI.onFling)
+    window.petAPI.onFling((data) => {
+      if (!data) return;
+      if (data.phase === 'start') {
+        flingActive = true;
+        if (!draggingPose) beginDragPose();
+        if (data.speed > 2600) say('哇啊——轻点甩！我头发都飞了', 1900);
+        else if (Math.random() < 0.75) say('飞起来啦——', 1400);
+      } else if (data.phase === 'bounce') {
+        playSfx('drag', 0.35);
+        if (data.bounces === 1) fxShow('sweat', 900);
+      } else if (data.phase === 'land') {
+        pointerFling = false;
+        flingActive = false;
+        if (draggingPose) endDragPose();
+        if ((data.peak || 0) > 1800 || (data.bounces || 0) >= 2) {
+          fxShow('dizzy', 2400);
+          animateCurrentFrame('sway', 1700);
+          playSfx('04', 0.45);
+          say('哦哦…晕了，眼前全是星星', 2400);
+        } else {
+          state.hop = 0;
+          state.hopVel = 42;
+          say('咚…落地了', 1400);
+        }
+      }
+    });
+
+  // 逗她玩：追光点
+  if (window.petAPI.onToy)
+    window.petAPI.onToy((data) => {
+      if (!data) return;
+      if (data.phase === 'start') {
+        say('光点在哪？我来啦', 1600);
+        animateCurrentFrame('bounce', 620);
+      } else if (data.phase === 'catch') {
+        burst();
+        playSfx('04', 0.5);
+        say(['抓到你啦！', '扑到啦！', '嘿嘿，按住你了'][Math.floor(Math.random() * 3)], 1300);
+      } else if (data.phase === 'rest') {
+        fxShow('sweat', 1600);
+        animateCurrentFrame('sway', 900);
+        say('追不动了…让我歇会儿', 1800);
+      } else if (data.phase === 'resume') {
+        say('又动了！那我再来', 1200);
+      } else if (data.phase === 'end') {
+        say('不玩啦？那我歇着', 1400);
+      }
+    });
 
   if (window.petAPI.onFriendSetup)
     window.petAPI.onFriendSetup((r) => {
@@ -3413,15 +3494,74 @@ function replayLine() {
   say('复读：' + lastChatText, 2400);
 }
 
+/* 猜拳：三局两胜，点头部=石头，点身体=剪刀，点脚=布 */
+let guessGame = null;
+const GUESS_BY_ZONE = { head: '石头', body: '剪刀', feet: '布' };
+
 function playGuess() {
-  const mine = ['剪刀', '石头', '布'][Math.floor(Math.random() * 3)];
-  const moodLine = {
-    剪刀: '我出剪刀！咔嚓咔嚓',
-    石头: '我出石头！硬邦邦',
-    布: '我出布！把你包起来'
-  }[mine];
+  if (guessGame) {
+    guessGame = null;
+    say('好吧，这次不猜了', 1600);
+    return;
+  }
+  guessGame = { me: 0, you: 0, round: 1, until: Date.now() + 25000 };
   burst();
-  say(moodLine, 2000);
+  say('猜拳！三局两胜。点头部=石头，点身体=剪刀，点脚=布', 5200);
+  setTimeout(() => {
+    if (guessGame && Date.now() >= guessGame.until) {
+      guessGame = null;
+      say('你不点，那这局算我赢啦', 2000);
+    }
+  }, 25500);
+}
+
+function guessZone(zone) {
+  if (!guessGame) return false;
+  if (Date.now() > guessGame.until) {
+    guessGame = null;
+    return false;
+  }
+  const yourPick = GUESS_BY_ZONE[zone];
+  if (!yourPick) return false;
+  const mine = ['石头', '剪刀', '布'][Math.floor(Math.random() * 3)];
+  const beats = { 石头: '剪刀', 剪刀: '布', 布: '石头' };
+  let line;
+  if (mine === yourPick) {
+    line = '都出' + mine + '，平局';
+  } else if (beats[mine] === yourPick) {
+    guessGame.me += 1;
+    line = '我出' + mine + '，你出' + yourPick + '，这局我赢';
+  } else {
+    guessGame.you += 1;
+    line = '我出' + mine + '，你出' + yourPick + '，这局你赢';
+  }
+  playSfx('04', 0.5);
+  burst();
+  const score = guessGame.me + ':' + guessGame.you;
+  if (guessGame.me >= 2 || guessGame.you >= 2) {
+    finishGuess(score);
+    return true;
+  }
+  guessGame.round += 1;
+  say(line + '（' + score + '）继续，点头/身/脚出拳', 3000);
+  return true;
+}
+
+function finishGuess(score) {
+  const me = guessGame.me;
+  const you = guessGame.you;
+  guessGame = null;
+  if (me > you) {
+    addBond(8);
+    burst();
+    playSfx('cheer', 0.8);
+    animateCurrentFrame('bounce', 1200);
+    say('我赢啦！' + score + '，记得给我小鱼干', 3200);
+  } else {
+    fxShow('anger', 1800);
+    animateCurrentFrame('sway', 1200);
+    say('哼，' + score + '，你耍赖', 2800);
+  }
 }
 
 const FOOD_LIST = [

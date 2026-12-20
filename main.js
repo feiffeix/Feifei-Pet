@@ -83,6 +83,9 @@ let reminderMinutes = 45;
 let reminderTimer = null;
 let dragging = false;
 let dragOffset = { x: 0, y: 0 };
+let dragSamples = [];
+let fling = null;
+const toy = { active: false, until: 0, lastX: 0, lastY: 0, stillSince: 0, caughtAt: 0, resting: false };
 let passive = null;
 let tickTimer = null;
 let chatOpen = false;
@@ -265,6 +268,7 @@ function applyBoss(hide) {
   if (!win) return;
   bossHidden = !!hide;
   bossMuted = !!hide;
+  if (hide) stopToy();
   if (bossHidden) {
     // 先让她蹲下、淡出去，再真正隐藏窗口
     send('boss', { hidden: true, muted: true });
@@ -395,6 +399,162 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
+/* ---------- 甩飞：松手后按惯性滑一段，撞边会弹 ---------- */
+
+const FLING_MIN = Number(process.env.FEIFEI_FLING_MIN || 850);
+
+function releaseVelocity(samples) {
+  if (!samples || samples.length < 2) return null;
+  const last = samples[samples.length - 1];
+  let first = samples[0];
+  for (let i = samples.length - 1; i >= 0; i--) {
+    if (last.t - samples[i].t > 120) break;
+    first = samples[i];
+  }
+  const dt = last.t - first.t;
+  if (dt < 16) return null;
+  const vx = ((last.x - first.x) / dt) * 1000;
+  const vy = ((last.y - first.y) / dt) * 1000;
+  const speed = Math.hypot(vx, vy);
+  if (speed < FLING_MIN) return null;
+  // 太快的话收一收，免得一下飞到天边
+  const cap = 3600;
+  const k = speed > cap ? cap / speed : 1;
+  return { vx: vx * k, vy: vy * k, speed };
+}
+
+function startFling(v) {
+  if (!v || v.speed < FLING_MIN) return;
+  const [x, y] = win.getPosition();
+  fling = { x, y, vx: v.vx, vy: v.vy, last: Date.now(), bounces: 0, peak: v.speed, born: Date.now() };
+  send('fling', { phase: 'start', speed: Math.round(v.speed) });
+}
+
+function stepFling() {
+  const now = Date.now();
+  const dt = Math.min(0.06, (now - fling.last) / 1000);
+  fling.last = now;
+  // 甩出去之后当自由落体，慢慢掉到任务栏上面
+  fling.vy += 1600 * dt;
+  let nx = fling.x + fling.vx * dt;
+  let ny = fling.y + fling.vy * dt;
+  const area = screen.getDisplayNearestPoint({ x: Math.round(fling.x), y: Math.round(fling.y) }).workArea;
+  let bounced = 0;
+  if (nx < area.x) {
+    nx = area.x;
+    fling.vx = Math.abs(fling.vx) * 0.2;
+    bounced++;
+  } else if (nx > area.x + area.width - WIN_W) {
+    nx = area.x + area.width - WIN_W;
+    fling.vx = -Math.abs(fling.vx) * 0.2;
+    bounced++;
+  }
+  if (ny < area.y) {
+    ny = area.y;
+    fling.vy = Math.abs(fling.vy) * 0.4;
+    bounced++;
+  }
+  const floorY = area.y + area.height - WIN_H;
+  let onFloor = false;
+  if (ny >= floorY) {
+    ny = floorY;
+    if (Math.abs(fling.vy) > 130) {
+      fling.vy = -Math.abs(fling.vy) * 0.38;
+      bounced++;
+    } else {
+      fling.vy = 0;
+      onFloor = true;
+      fling.vx *= 0.8;
+    }
+  }
+  fling.x = nx;
+  fling.y = ny;
+  if (bounced) {
+    fling.bounces += bounced;
+    if (fling.bounces <= 3) send('fling', { phase: 'bounce', bounces: fling.bounces });
+  }
+  win.setPosition(Math.round(fling.x), Math.round(fling.y));
+  const speed = Math.hypot(fling.vx, fling.vy);
+  if (speed > fling.peak) fling.peak = speed;
+  if ((onFloor && speed < 45) || now - fling.born > 9000) {
+    const peak = fling.peak;
+    const times = fling.bounces;
+    fling = null;
+    clampToDisplay();
+    send('fling', { phase: 'land', peak: Math.round(peak), bounces: times });
+  }
+}
+
+/* ---------- 逗她玩：追着鼠标光点跑 ---------- */
+
+function startToy() {
+  if (!win) return;
+  if (toy.active) {
+    stopToy();
+    return;
+  }
+  if (dragging || fling) return;
+  const c = screen.getCursorScreenPoint();
+  toy.active = true;
+  toy.until = Date.now() + 40000;
+  toy.lastX = c.x;
+  toy.lastY = c.y;
+  toy.stillSince = Date.now();
+  toy.caughtAt = 0;
+  toy.resting = false;
+  send('toy', { phase: 'start' });
+}
+
+function stopToy() {
+  if (!toy.active) return;
+  toy.active = false;
+  send('toy', { phase: 'end' });
+}
+
+function stepToy(cursor) {
+  const now = Date.now();
+  if (now > toy.until) {
+    stopToy();
+    return;
+  }
+  if (Math.hypot(cursor.x - toy.lastX, cursor.y - toy.lastY) > 3) {
+    toy.lastX = cursor.x;
+    toy.lastY = cursor.y;
+    toy.stillSince = now;
+    if (toy.resting) {
+      toy.resting = false;
+      send('toy', { phase: 'resume' });
+    }
+  }
+  // 鼠标停久了，她也不追了，蹲下来喘口气
+  if (now - toy.stillSince > 2600) {
+    if (!toy.resting) {
+      toy.resting = true;
+      send('toy', { phase: 'rest' });
+    }
+    return;
+  }
+  const [x, y] = win.getPosition();
+  const targetX = cursor.x - WIN_W / 2 - 72;
+  const targetY = cursor.y - WIN_H * 0.62;
+  const dx = targetX - x;
+  const dy = targetY - y;
+  const dist = Math.hypot(dx, dy);
+  const area = screen.getDisplayNearestPoint(cursor).workArea;
+  if (dist < 46) {
+    if (now - toy.caughtAt > 1500) {
+      toy.caughtAt = now;
+      send('toy', { phase: 'catch' });
+    }
+    return;
+  }
+  const speed = Math.min(30, Math.max(5, dist * 0.3));
+  const nextX = clamp(x + (dx / dist) * speed, area.x, area.x + area.width - WIN_W);
+  const nextY = clamp(y + (dy / dist) * speed, area.y, area.y + area.height - WIN_H);
+  win.setPosition(Math.round(nextX), Math.round(nextY));
+  send('motion', { speed: 9, dragging: false });
+}
+
 function tick() {
   if (!win) return;
   const cursor = screen.getCursorScreenPoint();
@@ -405,8 +565,20 @@ function tick() {
   send('cursor', { dx: cursor.x - centerX, dy: cursor.y - centerY });
 
   if (dragging) {
+    dragSamples.push({ x: cursor.x, y: cursor.y, t: Date.now() });
+    while (dragSamples.length > 10) dragSamples.shift();
     win.setPosition(Math.round(cursor.x - dragOffset.x), Math.round(cursor.y - dragOffset.y));
     send('motion', { speed: 6, dragging: true });
+    return;
+  }
+
+  if (fling) {
+    stepFling();
+    return;
+  }
+
+  if (toy.active) {
+    stepToy(cursor);
     return;
   }
 
@@ -808,6 +980,7 @@ function showMenu() {
     {
       label: '小玩意儿',
       submenu: [
+        { label: toy.active ? '好了，不逗了' : '逗她玩（追鼠标光点）', click: () => startToy() },
         { label: '复读机', click: () => send('tool', 'replay') },
         { label: '猜拳', click: () => send('tool', 'guess') },
         { label: '今天吃啥', click: () => send('tool', 'food') },
@@ -931,6 +1104,10 @@ ipcMain.on('drag:start', (_event, offset) => {
 
 ipcMain.on('drag:end', () => {
   dragging = false;
+  const samples = dragSamples;
+  dragSamples = [];
+  const v = releaseVelocity(samples);
+  if (v && win && !win.isDestroyed()) startFling(v);
 });
 
 ipcMain.on('hover', (_event, inside) => {
