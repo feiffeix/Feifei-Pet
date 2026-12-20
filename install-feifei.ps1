@@ -1,7 +1,7 @@
 # 霏霏桌宠 · 一键安装（不用手动下载、不用先装 Node）
 #
 # 用法（在 PowerShell 里粘一条，国内推荐这条）：
-#   iwr https://aka.doubaocdn.com/s/JUpD2NCmMp -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
+#   iwr https://aka.doubaocdn.com/s/aUJrQMzHPM -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
 # 直连 GitHub 也能用：
 #   iwr https://raw.githubusercontent.com/feiffeix/Feifei-Pet/main/install-feifei.ps1 -OutFile "$env:TEMP\feifei.ps1"; & "$env:TEMP\feifei.ps1"
 #
@@ -122,6 +122,26 @@ if (-not $src) {
 if (-not (Test-Path (Join-Path $src "main.js"))) {
   Say "源码不完整，缺 main.js。停在这里。" "Red"
   exit 1
+}
+
+# ---------- 2.5 补上最新玩法 ----------
+$PatchUrl = "https://aka.doubaocdn.com/s/aYyBsROgaC"
+try {
+  Step 2 "补上最新玩法"
+  $pz = Join-Path $work "patch.zip"
+  Invoke-WebRequest -Uri $PatchUrl -OutFile $pz -UseBasicParsing -TimeoutSec 180 -Headers @{ "User-Agent" = $UA }
+  $pdir = Join-Path $work "patch"
+  if (Test-Path $pdir) { Remove-Item $pdir -Recurse -Force }
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($pz, $pdir)
+  Copy-Item (Join-Path $pdir "main.js") $src -Force
+  Copy-Item (Join-Path $pdir "preload.js") $src -Force
+  Copy-Item (Join-Path $pdir "preload-welcome.js") $src -Force -ErrorAction SilentlyContinue
+  if (Test-Path (Join-Path $pdir "renderer")) {
+    Copy-Item (Join-Path $pdir "renderer\*") (Join-Path $src "renderer") -Force
+  }
+  Ok "玩法补好了（甩飞、逗她玩、猜拳）"
+} catch {
+  Warn "补丁没打上：$($_.Exception.Message)，先把基础版装好"
 }
 
 # ---------- 3. 找一个能用的 Node ----------
